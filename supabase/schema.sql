@@ -583,6 +583,11 @@ create policy "Dueño del perfil borra preguntas anónimas"
   to authenticated
   using (auth.uid() = profile_id);
 
+grant select on public.profile_anonymous_questions to anon;
+grant select, insert, update, delete on public.profile_anonymous_questions to authenticated;
+grant select on public.profile_wall_notes to anon;
+grant select, insert, update, delete on public.profile_wall_notes to authenticated;
+
 -- Políticas de profile_cards
 drop policy if exists "Tarjetas de perfil visibles para todos" on public.profile_cards;
 create policy "Tarjetas de perfil visibles para todos"
@@ -611,6 +616,9 @@ create policy "Usuarios borran su propia tarjeta de perfil"
   for delete
   to authenticated
   using (auth.uid() = profile_id);
+
+grant select on public.profile_cards to anon;
+grant select, insert, update, delete on public.profile_cards to authenticated;
 
 -- Políticas de notifications (PRIVADAS)
 drop policy if exists "Usuarios ven solo sus notificaciones" on public.notifications;
@@ -811,8 +819,13 @@ set search_path = public
 as $$
 begin
   if new.sender_id is null or new.profile_id <> new.sender_id then
-    insert into public.notifications (user_id, actor_id, type, post_id)
-    values (new.profile_id, null, 'anon_question', null);
+    begin
+      insert into public.notifications (user_id, actor_id, type, post_id)
+      values (new.profile_id, null, 'anon_question', null);
+    exception
+      when others then
+        null;
+    end;
   end if;
   return new;
 end;

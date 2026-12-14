@@ -649,7 +649,12 @@ export function ProfileClient({
     setSubmittingWallNote(false);
 
     if (error || !data) {
-      setFeedback("No se pudo dejar la firma en el muro.");
+      console.error("Error al firmar el muro:", error);
+      setFeedback(
+        error?.message
+          ? `No se pudo dejar la firma en el muro: ${error.message}`
+          : "No se pudo dejar la firma en el muro."
+      );
       return;
     }
 
@@ -669,24 +674,43 @@ export function ProfileClient({
     setSubmittingQuestion(true);
     setFeedback(null);
 
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("profile_anonymous_questions")
-      .insert({
-        profile_id: profile.id,
-        sender_id: currentProfile.id,
-        question: questionDraft.trim(),
-      });
+    try {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
-    setSubmittingQuestion(false);
+      if (!user) {
+        setFeedback("Tu sesión caducó. Vuelve a iniciar sesión con Discord.");
+        return;
+      }
 
-    if (error) {
+      const { error } = await supabase
+        .from("profile_anonymous_questions")
+        .insert({
+          profile_id: profile.id,
+          sender_id: user.id,
+          question: questionDraft.trim(),
+        });
+
+      if (error) {
+        console.error("Error al enviar pregunta anónima:", error);
+        setFeedback(
+          error.message
+            ? `No se pudo enviar tu pregunta anónima: ${error.message}`
+            : "No se pudo enviar tu pregunta anónima."
+        );
+        return;
+      }
+
+      setQuestionDraft("");
+      setFeedback("Tu pregunta anónima se ha enviado en privado.");
+    } catch (err) {
+      console.error("Error inesperado al enviar pregunta anónima:", err);
       setFeedback("No se pudo enviar tu pregunta anónima.");
-      return;
+    } finally {
+      setSubmittingQuestion(false);
     }
-
-    setQuestionDraft("");
-    setFeedback("Tu pregunta anónima se ha enviado en privado.");
   }
 
   async function handlePublishAnswer(questionId: string) {
@@ -713,7 +737,12 @@ export function ProfileClient({
     setAnsweringId(null);
 
     if (error || !data) {
-      setFeedback("No se pudo publicar la respuesta en el muro.");
+      console.error("Error al publicar respuesta:", error);
+      setFeedback(
+        error?.message
+          ? `No se pudo publicar la respuesta en el muro: ${error.message}`
+          : "No se pudo publicar la respuesta en el muro."
+      );
       return;
     }
 
@@ -745,7 +774,12 @@ export function ProfileClient({
     setDeletingQuestionId(null);
 
     if (error) {
-      setFeedback("No se pudo eliminar la pregunta.");
+      console.error("Error al eliminar pregunta:", error);
+      setFeedback(
+        error.message
+          ? `No se pudo eliminar la pregunta: ${error.message}`
+          : "No se pudo eliminar la pregunta."
+      );
       return;
     }
 
