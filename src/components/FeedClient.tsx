@@ -383,7 +383,7 @@ export function FeedClient({
   return (
     <div>
       {/* Cabecera sticky con pestañas */}
-      <header className="sticky top-0 z-20 border-b border-[#2f3336] bg-[#000000]/85 backdrop-blur-md">
+      <header className="sticky top-0 z-20 border-b border-zinc-800/80 bg-[#000000]/85 backdrop-blur-md md:border-[#2f3336]">
         <div className="flex items-center justify-between px-4 py-3">
           <div>
             <h1 className="text-lg font-extrabold tracking-tight text-white">
@@ -398,7 +398,7 @@ export function FeedClient({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 border-t border-[#2f3336] text-sm font-semibold">
+        <div className="grid grid-cols-3 border-t border-zinc-800/80 text-sm font-semibold md:border-[#2f3336]">
           <button
             type="button"
             onClick={() => setActiveTab("global")}
@@ -447,7 +447,7 @@ export function FeedClient({
           onPostCreated={handlePostCreated}
         />
       ) : (
-        <div className="flex flex-col items-start justify-between gap-3 border-b border-[#2f3336] bg-[#16181c]/50 px-4 py-4 sm:flex-row sm:items-center">
+        <div className="flex flex-col items-start justify-between gap-3 border-b border-zinc-800/80 bg-[#000000] px-4 py-4 sm:flex-row sm:items-center md:border-[#2f3336] md:bg-[#16181c]/50">
           <div>
             <p className="text-sm font-bold text-white">
               Únete a la conversación con tu cuenta de Discord
@@ -464,7 +464,7 @@ export function FeedClient({
       {feedback && (
         <div
           role="status"
-          className="flex items-center justify-between border-b border-[#2f3336] bg-[#1d9bf0]/10 px-4 py-2.5 text-xs text-[#1d9bf0]"
+          className="flex items-center justify-between border-b border-zinc-800/80 bg-[#1d9bf0]/10 px-4 py-2.5 text-xs text-[#1d9bf0] md:border-[#2f3336]"
         >
           <span>{feedback}</span>
           <button

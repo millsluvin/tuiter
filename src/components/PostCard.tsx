@@ -148,7 +148,7 @@ export function PostCard({
   return (
     <article
       onClick={handleCardClick}
-      className="cursor-pointer border-b border-[#2f3336] px-4 py-3.5 transition hover:bg-white/[0.025]"
+      className="cursor-pointer border-b border-zinc-800/80 px-4 py-3.5 transition hover:bg-white/[0.025] md:border-[#2f3336]"
     >
       {/* Indicadores superiores contextuales */}
       {(isPinnedCard || retweetedByLabel || typeof salseoRank === "number") && (

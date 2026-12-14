@@ -344,7 +344,7 @@ export function AppShell({
 
         {/* Columna central */}
         <main
-          className={`min-h-screen w-full max-w-[600px] border-x border-[#2f3336] ${
+          className={`min-h-screen w-full max-w-none border-x-0 bg-[#000000] md:max-w-[600px] md:border-x md:border-[#2f3336] ${
             isChat ? "pb-0" : "pb-20 md:pb-0"
           }`}
         >
@@ -434,7 +434,7 @@ export function AppShell({
       {/* Navegación inferior fija para móvil */}
       <nav
         aria-label="Navegación móvil"
-        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[#2f3336] bg-[#000000]/90 px-2 py-2 backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-zinc-800/80 bg-[#000000]/95 px-2 py-2 backdrop-blur-md md:hidden"
       >
         <Link
           href="/"

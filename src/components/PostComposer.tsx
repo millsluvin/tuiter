@@ -184,7 +184,7 @@ export function PostComposer({
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-b border-[#2f3336] px-4 py-3.5"
+      className="border-b border-zinc-800/80 px-4 py-3.5 md:border-[#2f3336]"
     >
       {isAnonymous && (
         <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3 py-2 text-xs text-purple-200">
