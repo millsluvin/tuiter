@@ -139,7 +139,12 @@ export function PostComposer({
         .single();
 
       if (insertError || !inserted) {
-        throw new Error("No se pudo publicar el mensaje. Inténtalo de nuevo.");
+        console.error("Error al publicar en Supabase:", insertError);
+        throw new Error(
+          insertError?.message
+            ? `No se pudo publicar el mensaje: ${insertError.message}`
+            : "No se pudo publicar el mensaje. Inténtalo de nuevo."
+        );
       }
 
       const createdPost = normalizePostRow(

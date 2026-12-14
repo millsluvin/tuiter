@@ -131,7 +131,7 @@ export const POST_SELECT_FIELDS = `
   quoted_post_id,
   is_anonymous,
   created_at,
-  profiles (
+  profiles:profiles!user_id (
     ${PROFILE_SELECT_FIELDS}
   ),
   likes (

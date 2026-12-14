@@ -66,7 +66,12 @@ export function QuotePostModal({
         .single();
 
       if (insertError || !inserted) {
-        throw new Error("No se pudo publicar la cita.");
+        console.error("Error al citar en Supabase:", insertError);
+        throw new Error(
+          insertError?.message
+            ? `No se pudo publicar la cita: ${insertError.message}`
+            : "No se pudo publicar la cita."
+        );
       }
 
       const hydrated = await fetchHydratedPostById(

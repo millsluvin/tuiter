@@ -303,7 +303,7 @@ export async function attachQuotedPosts(
       edited_at,
       is_anonymous,
       created_at,
-      profiles (
+      profiles:profiles!user_id (
         ${PROFILE_SELECT_FIELDS}
       )
     `

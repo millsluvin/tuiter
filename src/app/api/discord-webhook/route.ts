@@ -53,7 +53,7 @@ export async function POST(request: Request) {
       is_anonymous,
       quoted_post_id,
       created_at,
-      profiles (
+      profiles:profiles!user_id (
         ${PROFILE_SELECT_FIELDS}
       )
     `
