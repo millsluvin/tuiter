@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { MessageSquarePlus, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { getProfileDisplayName } from "@/lib/utils";
 import {
   addLikeToPost,
   addRetweetToPost,
@@ -20,12 +22,28 @@ import type {
   RetweetRecord,
   SalseoRecord,
 } from "@/types/database";
+import { Avatar } from "@/components/Avatar";
 import { DiscordLoginButton } from "@/components/DiscordLoginButton";
 import { PostCard } from "@/components/PostCard";
 import { PostComposer } from "@/components/PostComposer";
 import { QuotePostModal } from "@/components/QuotePostModal";
+import { SantaHatIcon } from "@/components/SantaHatIcon";
 
 type FeedTab = "global" | "following" | "salseo";
+
+interface FeedClientCache {
+  userId: string | null;
+  posts: PostWithMeta[] | null;
+  followingIds: string[] | null;
+  activeTab: FeedTab;
+}
+
+const feedClientCache: FeedClientCache = {
+  userId: null,
+  posts: null,
+  followingIds: null,
+  activeTab: "global",
+};
 
 interface FeedClientProps {
   initialPosts: PostWithMeta[];
@@ -38,24 +56,48 @@ export function FeedClient({
   currentProfile,
   initialFollowingIds,
 }: FeedClientProps) {
-  const [posts, setPosts] = useState<PostWithMeta[]>(initialPosts);
-  const [activeTab, setActiveTab] = useState<FeedTab>("global");
-  const [followingIds, setFollowingIds] =
-    useState<string[]>(initialFollowingIds);
+  const currentUserId = currentProfile?.id ?? null;
+  const sameCachedUser = feedClientCache.userId === currentUserId;
+
+  const [posts, setPosts] = useState<PostWithMeta[]>(() =>
+    initialPosts.length > 0
+      ? initialPosts
+      : sameCachedUser && feedClientCache.posts
+        ? feedClientCache.posts
+        : initialPosts
+  );
+  const [activeTab, setActiveTab] = useState<FeedTab>(
+    () => feedClientCache.activeTab
+  );
+  const [followingIds, setFollowingIds] = useState<string[]>(() =>
+    initialFollowingIds.length > 0
+      ? initialFollowingIds
+      : sameCachedUser && feedClientCache.followingIds
+        ? feedClientCache.followingIds
+        : initialFollowingIds
+  );
   const [pinnedPostId, setPinnedPostId] = useState<string | null>(
     currentProfile?.pinned_post_id ?? null
   );
   const [quotingPost, setQuotingPost] = useState<PostWithMeta | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const currentUserId = currentProfile?.id ?? null;
-
   const bookmarkedIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     bookmarkedIdsRef.current = new Set(
       posts.filter((p) => p.is_bookmarked).map((p) => p.id)
     );
-  }, [posts]);
+    feedClientCache.userId = currentUserId;
+    feedClientCache.posts = posts;
+  }, [currentUserId, posts]);
+
+  useEffect(() => {
+    feedClientCache.followingIds = followingIds;
+  }, [followingIds]);
+
+  useEffect(() => {
+    feedClientCache.activeTab = activeTab;
+  }, [activeTab]);
 
   useEffect(() => {
     setPosts(initialPosts);
@@ -73,7 +115,7 @@ export function FeedClient({
     const supabase = createClient();
 
     const channel = supabase
-      .channel("feed-realtime")
+      .channel(`feed-realtime-${Date.now()}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "posts" },
@@ -280,7 +322,7 @@ export function FeedClient({
     const supabase = createClient();
 
     const followsChannel = supabase
-      .channel(`feed-follows-${currentUserId}`)
+      .channel(`feed-follows-${currentUserId}-${Date.now()}`)
       .on(
         "postgres_changes",
         {
@@ -353,23 +395,17 @@ export function FeedClient({
 
   const followingSet = useMemo(() => new Set(followingIds), [followingIds]);
 
-  const displayedPosts = useMemo(() => {
-    if (activeTab === "global") {
-      return posts;
-    }
+  const postsByTab = useMemo<Record<FeedTab, PostWithMeta[]>>(() => {
+    const following = posts.filter((post) => {
+      const authorFollowed =
+        !post.is_anonymous && followingSet.has(post.user_id);
+      const retweetedByFollowed = post.retweets.some((rt) =>
+        followingSet.has(rt.user_id)
+      );
+      return authorFollowed || retweetedByFollowed;
+    });
 
-    if (activeTab === "following") {
-      return posts.filter((post) => {
-        const authorFollowed =
-          !post.is_anonymous && followingSet.has(post.user_id);
-        const retweetedByFollowed = post.retweets.some((rt) =>
-          followingSet.has(rt.user_id)
-        );
-        return authorFollowed || retweetedByFollowed;
-      });
-    }
-
-    return [...posts]
+    const salseo = [...posts]
       .filter((post) => post.salseo_reactions.length > 0)
       .sort((a, b) => {
         const diff = b.salseo_reactions.length - a.salseo_reactions.length;
@@ -378,13 +414,62 @@ export function FeedClient({
           new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         );
       });
-  }, [activeTab, followingSet, posts]);
+
+    return {
+      global: posts,
+      following,
+      salseo,
+    };
+  }, [posts, followingSet]);
+
+  const displayedPosts = postsByTab[activeTab];
 
   return (
     <div>
       {/* Cabecera sticky con pestañas */}
-      <header className="sticky top-0 z-20 border-b border-zinc-800/80 bg-[#000000]/85 backdrop-blur-md md:border-[#2f3336]">
-        <div className="flex items-center justify-between px-4 py-3">
+      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-black/80 backdrop-blur-md md:z-20 md:border-[#2f3336] md:bg-[#000000]/85">
+        {/* Cabecera móvil compacta estilo X */}
+        <div className="grid grid-cols-3 items-center px-4 py-2.5 md:hidden">
+          <div className="flex items-center justify-start">
+            {currentProfile ? (
+              <Link
+                href={`/profile/${currentProfile.id}`}
+                prefetch={true}
+                aria-label="Ir a mi perfil"
+                className="touch-manipulation inline-flex items-center rounded-full transition active:scale-95"
+              >
+                <Avatar
+                  src={currentProfile.avatar_url}
+                  alt={getProfileDisplayName(currentProfile)}
+                  size="sm"
+                />
+              </Link>
+            ) : (
+              <div className="h-8 w-8" aria-hidden="true" />
+            )}
+          </div>
+
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              aria-label="Volver arriba en Tuiter"
+              className="touch-manipulation flex h-8 w-8 items-center justify-center rounded-full border border-zinc-800 bg-[#16181c] transition active:scale-95"
+            >
+              <SantaHatIcon className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-end">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800/90 bg-[#16181c]/80 px-2 py-0.5 text-[11px] font-medium text-[#e7e9ea]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+              <span>En vivo</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Cabecera de escritorio */}
+        <div className="hidden items-center justify-between px-4 py-3 md:flex">
           <div>
             <h1 className="text-lg font-extrabold tracking-tight text-white">
               Inicio
@@ -402,7 +487,7 @@ export function FeedClient({
           <button
             type="button"
             onClick={() => setActiveTab("global")}
-            className={`relative py-3 text-center transition hover:bg-white/[0.03] ${
+            className={`touch-manipulation relative py-3 text-center transition hover:bg-white/[0.03] ${
               activeTab === "global" ? "text-white" : "text-[#71767b]"
             }`}
           >
@@ -415,7 +500,7 @@ export function FeedClient({
           <button
             type="button"
             onClick={() => setActiveTab("following")}
-            className={`relative py-3 text-center transition hover:bg-white/[0.03] ${
+            className={`touch-manipulation relative py-3 text-center transition hover:bg-white/[0.03] ${
               activeTab === "following" ? "text-white" : "text-[#71767b]"
             }`}
           >
@@ -428,7 +513,7 @@ export function FeedClient({
           <button
             type="button"
             onClick={() => setActiveTab("salseo")}
-            className={`relative py-3 text-center transition hover:bg-white/[0.03] ${
+            className={`touch-manipulation relative py-3 text-center transition hover:bg-white/[0.03] ${
               activeTab === "salseo" ? "text-amber-300" : "text-[#71767b]"
             }`}
           >

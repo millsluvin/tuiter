@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Bell, Home, LogOut, MessagesSquare, User, Users } from "lucide-react";
@@ -34,6 +34,9 @@ export function AppShell({
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   const isChat = pathname === "/chat";
+  const isHome = pathname === "/";
+  const isNotifications = pathname === "/notifications";
+  const currentUserId = currentProfile?.id ?? null;
 
   useEffect(() => {
     setUnreadCount(unreadNotificationsCount);
@@ -82,8 +85,8 @@ export function AppShell({
         .select("id", { count: "exact", head: true })
         .gt("created_at", lastSeen);
 
-      if (currentProfile?.id) {
-        query = query.neq("user_id", currentProfile.id);
+      if (currentUserId) {
+        query = query.neq("user_id", currentUserId);
       }
 
       const { count } = await query;
@@ -95,13 +98,13 @@ export function AppShell({
     loadUnreadChatCount();
 
     const chatBadgeChannel = supabase
-      .channel("shell-chat-unread")
+      .channel(`shell-chat-unread-${Date.now()}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "chat_messages" },
         (payload) => {
           const senderId = (payload.new as { user_id?: string }).user_id;
-          if (currentProfile?.id && senderId === currentProfile.id) return;
+          if (currentUserId && senderId === currentUserId) return;
           setUnreadChatCount((prev) => prev + 1);
         }
       )
@@ -111,7 +114,7 @@ export function AppShell({
       cancelled = true;
       supabase.removeChannel(chatBadgeChannel);
     };
-  }, [currentProfile?.id, isChat]);
+  }, [currentUserId, isChat]);
 
   useEffect(() => {
     function handleCustomUpdate(event: Event) {
@@ -131,18 +134,18 @@ export function AppShell({
   }, []);
 
   useEffect(() => {
-    if (!currentProfile) return;
+    if (!currentUserId || isNotifications) return;
 
     const supabase = createClient();
     const channel = supabase
-      .channel(`shell-notifications-${currentProfile.id}`)
+      .channel(`shell-notifications-${currentUserId}-${Date.now()}`)
       .on(
         "postgres_changes",
         {
           event: "INSERT",
           schema: "public",
           table: "notifications",
-          filter: `user_id=eq.${currentProfile.id}`,
+          filter: `user_id=eq.${currentUserId}`,
         },
         () => {
           setUnreadCount((prev) => prev + 1);
@@ -154,13 +157,13 @@ export function AppShell({
           event: "UPDATE",
           schema: "public",
           table: "notifications",
-          filter: `user_id=eq.${currentProfile.id}`,
+          filter: `user_id=eq.${currentUserId}`,
         },
         async () => {
           const { count } = await supabase
             .from("notifications")
             .select("id", { count: "exact", head: true })
-            .eq("user_id", currentProfile.id)
+            .eq("user_id", currentUserId)
             .eq("is_read", false);
           if (typeof count === "number") {
             setUnreadCount(count);
@@ -172,7 +175,7 @@ export function AppShell({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [currentProfile]);
+  }, [currentUserId, isNotifications]);
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -185,11 +188,9 @@ export function AppShell({
     }
   }
 
-  const isHome = pathname === "/";
-  const isNotifications = pathname === "/notifications";
   const isOwnProfile =
     currentProfile !== null && pathname === `/profile/${currentProfile.id}`;
-  const followingSet = new Set(followingIds);
+  const followingSet = useMemo(() => new Set(followingIds), [followingIds]);
 
   const hasCurrentMood =
     Boolean(currentProfile?.mood_emoji) || Boolean(currentProfile?.mood_text);
@@ -202,7 +203,8 @@ export function AppShell({
           <div className="flex flex-col items-center gap-2 xl:items-stretch">
             <Link
               href="/"
-              className="mb-2 flex items-center gap-3 self-center rounded-full p-3 transition hover:bg-[#16181c] xl:self-start"
+              prefetch={true}
+              className="touch-manipulation mb-2 flex items-center gap-3 self-center rounded-full p-3 transition hover:bg-[#16181c] xl:self-start"
               title="Tuiter"
             >
               <div className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2f3336] bg-[#16181c] shadow-sm shadow-black/50">
@@ -216,7 +218,8 @@ export function AppShell({
             <nav className="flex flex-col gap-1" aria-label="Navegación principal">
               <Link
                 href="/"
-                className={`flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
+                prefetch={true}
+                className={`touch-manipulation flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
                   isHome ? "font-bold text-white" : "font-normal text-[#e7e9ea]"
                 }`}
               >
@@ -228,7 +231,8 @@ export function AppShell({
                 <>
                   <Link
                     href="/notifications"
-                    className={`flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
+                    prefetch={true}
+                    className={`touch-manipulation flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
                       isNotifications
                         ? "font-bold text-white"
                         : "font-normal text-[#e7e9ea]"
@@ -251,7 +255,8 @@ export function AppShell({
 
                   <Link
                     href={`/profile/${currentProfile.id}`}
-                    className={`flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
+                    prefetch={true}
+                    className={`touch-manipulation flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
                       isOwnProfile
                         ? "font-bold text-white"
                         : "font-normal text-[#e7e9ea]"
@@ -269,7 +274,8 @@ export function AppShell({
 
               <Link
                 href="/chat"
-                className={`flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
+                prefetch={true}
+                className={`touch-manipulation flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
                   isChat ? "font-bold text-white" : "font-normal text-[#e7e9ea]"
                 }`}
               >
@@ -293,7 +299,8 @@ export function AppShell({
               <div className="flex flex-col gap-2 rounded-2xl border border-[#2f3336] bg-[#16181c]/70 p-2 xl:p-3">
                 <Link
                   href={`/profile/${currentProfile.id}`}
-                  className="flex items-center justify-center gap-3 rounded-xl p-1 transition hover:bg-white/5 xl:justify-start"
+                  prefetch={true}
+                  className="touch-manipulation flex items-center justify-center gap-3 rounded-xl p-1 transition hover:bg-white/5 xl:justify-start"
                 >
                   <Avatar
                     src={currentProfile.avatar_url}
@@ -392,7 +399,8 @@ export function AppShell({
                     >
                       <Link
                         href={`/profile/${member.id}`}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 transition hover:bg-white/5"
+                        prefetch={true}
+                        className="touch-manipulation flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 transition hover:bg-white/5"
                       >
                         <Avatar
                           src={member.avatar_url}
@@ -438,7 +446,8 @@ export function AppShell({
       >
         <Link
           href="/"
-          className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
+          prefetch={true}
+          className={`touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
             isHome ? "font-semibold text-[#1d9bf0]" : "text-[#71767b]"
           }`}
         >
@@ -450,7 +459,8 @@ export function AppShell({
           <>
             <Link
               href="/notifications"
-              className={`relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
+              prefetch={true}
+              className={`touch-manipulation relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
                 isNotifications
                   ? "font-semibold text-[#1d9bf0]"
                   : "text-[#71767b]"
@@ -469,7 +479,8 @@ export function AppShell({
 
             <Link
               href={`/profile/${currentProfile.id}`}
-              className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
+              prefetch={true}
+              className={`touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
                 isOwnProfile
                   ? "font-semibold text-[#1d9bf0]"
                   : "text-[#71767b]"
@@ -481,7 +492,8 @@ export function AppShell({
 
             <Link
               href="/chat"
-              className={`relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
+              prefetch={true}
+              className={`touch-manipulation relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
                 isChat ? "font-semibold text-[#1d9bf0]" : "text-[#71767b]"
               }`}
             >
@@ -500,7 +512,7 @@ export function AppShell({
               type="button"
               onClick={handleSignOut}
               disabled={signingOut}
-              className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] text-[#71767b] hover:text-rose-400"
+              className="touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] text-[#71767b] hover:text-rose-400"
             >
               <LogOut className="h-5 w-5" />
               <span>{signingOut ? "Saliendo" : "Salir"}</span>
