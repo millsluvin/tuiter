@@ -1294,7 +1294,7 @@ export function ProfileClient({
       )}
 
       {/* Pestañas del perfil */}
-      <div className="flex overflow-x-auto border-b border-[#2f3336] text-xs font-semibold sm:text-sm">
+      <div className="flex overflow-x-auto overflow-y-hidden border-b border-zinc-800/80 text-xs font-semibold [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:text-sm md:border-[#2f3336]">
         <button
           type="button"
           onClick={() => setActiveTab("posts")}
