@@ -1,0 +1,754 @@
+-- ============================================================================
+-- Pulso · Esquema completo para Supabase (PostgreSQL + RLS + Storage + Realtime)
+-- Idempotente: sirve tanto para instalación nueva como para actualizar una BD existente.
+-- Pega y ejecuta este archivo completo en el SQL Editor de Supabase.
+-- ============================================================================
+
+create extension if not exists "pgcrypto";
+
+-- 1. Tablas principales (y columnas nuevas si la BD ya existía)
+-- ----------------------------------------------------------------------------
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text not null,
+  display_name text,
+  avatar_url text,
+  bio text not null default '' check (char_length(bio) <= 160),
+  mood_emoji text not null default '' check (char_length(mood_emoji) <= 12),
+  mood_text text not null default '' check (char_length(mood_text) <= 60),
+  pinned_post_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.profiles
+  add column if not exists mood_emoji text not null default '';
+alter table public.profiles
+  add column if not exists mood_text text not null default '';
+alter table public.profiles
+  add column if not exists pinned_post_id uuid;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'profiles_mood_emoji_check'
+      and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_mood_emoji_check check (char_length(mood_emoji) <= 12);
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'profiles_mood_text_check'
+      and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_mood_text_check check (char_length(mood_text) <= 60);
+  end if;
+end;
+$$;
+
+create table if not exists public.posts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  content text not null default '',
+  image_url text,
+  edited_at timestamptz,
+  quoted_post_id uuid references public.posts(id) on delete set null,
+  is_anonymous boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+alter table public.posts
+  add column if not exists edited_at timestamptz;
+alter table public.posts
+  add column if not exists quoted_post_id uuid references public.posts(id) on delete set null;
+alter table public.posts
+  add column if not exists is_anonymous boolean not null default false;
+
+do $$
+declare
+  c_name text;
+begin
+  for c_name in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.posts'::regclass
+      and contype = 'c'
+      and (
+        conname = 'posts_content_check'
+        or conname = 'posts_content_valid_check'
+        or pg_get_constraintdef(oid) ilike '%char_length(content)%'
+      )
+  loop
+    execute format('alter table public.posts drop constraint if exists %I', c_name);
+  end loop;
+
+  alter table public.posts
+    add constraint posts_content_valid_check check (
+      char_length(content) <= 280
+      and (
+        char_length(trim(content)) > 0
+        or image_url is not null
+        or quoted_post_id is not null
+      )
+    );
+end;
+$$;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'profiles_pinned_post_id_fkey'
+      and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_pinned_post_id_fkey
+      foreign key (pinned_post_id) references public.posts(id) on delete set null;
+  end if;
+end;
+$$;
+
+create table if not exists public.likes (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (post_id, user_id)
+);
+
+create table if not exists public.replies (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  content text not null check (
+    char_length(trim(content)) > 0
+    and char_length(content) <= 280
+  ),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.retweets (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (post_id, user_id)
+);
+
+create table if not exists public.follows (
+  follower_id uuid not null references public.profiles(id) on delete cascade,
+  following_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (follower_id, following_id),
+  check (follower_id <> following_id)
+);
+
+create table if not exists public.bookmarks (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (post_id, user_id)
+);
+
+create table if not exists public.salseo_reactions (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (post_id, user_id)
+);
+
+create table if not exists public.profile_wall_notes (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references public.profiles(id) on delete cascade,
+  author_id uuid not null references public.profiles(id) on delete cascade,
+  content text not null check (
+    char_length(trim(content)) > 0
+    and char_length(content) <= 160
+  ),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  actor_id uuid not null references public.profiles(id) on delete cascade,
+  type text not null check (
+    type in ('like', 'reply', 'retweet', 'quote', 'follow', 'eyes', 'wall_note')
+  ),
+  post_id uuid references public.posts(id) on delete cascade,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- 2. Índices para rendimiento
+-- ----------------------------------------------------------------------------
+
+create index if not exists idx_posts_created_at on public.posts (created_at desc);
+create index if not exists idx_posts_user_id on public.posts (user_id);
+create index if not exists idx_posts_quoted_post_id on public.posts (quoted_post_id);
+create index if not exists idx_likes_post_id on public.likes (post_id);
+create index if not exists idx_likes_user_id on public.likes (user_id);
+create index if not exists idx_replies_post_id_created_at on public.replies (post_id, created_at asc);
+create index if not exists idx_retweets_post_id on public.retweets (post_id);
+create index if not exists idx_retweets_user_id on public.retweets (user_id);
+create index if not exists idx_follows_follower_id on public.follows (follower_id);
+create index if not exists idx_follows_following_id on public.follows (following_id);
+create index if not exists idx_bookmarks_user_id_created_at on public.bookmarks (user_id, created_at desc);
+create index if not exists idx_salseo_post_id on public.salseo_reactions (post_id);
+create index if not exists idx_salseo_user_id on public.salseo_reactions (user_id);
+create index if not exists idx_wall_notes_profile_id_created_at on public.profile_wall_notes (profile_id, created_at desc);
+create index if not exists idx_notifications_user_id_created_at on public.notifications (user_id, created_at desc);
+
+-- 3. Sincronización automática de usuario de Discord -> public.profiles
+-- ----------------------------------------------------------------------------
+
+create or replace function public.handle_discord_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  meta jsonb;
+  raw_username text;
+  raw_display_name text;
+  raw_avatar_url text;
+begin
+  meta := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+
+  raw_username := coalesce(
+    nullif(trim(meta->'custom_claims'->>'username'), ''),
+    nullif(trim(meta->>'preferred_username'), ''),
+    nullif(trim(meta->>'user_name'), ''),
+    nullif(trim(meta->>'name'), ''),
+    nullif(trim(meta->>'full_name'), ''),
+    'usuario_' || left(new.id::text, 6)
+  );
+
+  raw_display_name := coalesce(
+    nullif(trim(meta->'custom_claims'->>'global_name'), ''),
+    nullif(trim(meta->>'full_name'), ''),
+    nullif(trim(meta->>'name'), ''),
+    raw_username
+  );
+
+  raw_avatar_url := coalesce(
+    nullif(trim(meta->>'avatar_url'), ''),
+    nullif(trim(meta->>'picture'), '')
+  );
+
+  insert into public.profiles (id, username, display_name, avatar_url, updated_at)
+  values (new.id, raw_username, raw_display_name, raw_avatar_url, now())
+  on conflict (id) do update
+    set username = excluded.username,
+        display_name = excluded.display_name,
+        avatar_url = coalesce(excluded.avatar_url, public.profiles.avatar_url),
+        updated_at = now();
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row
+  execute function public.handle_discord_user();
+
+drop trigger if exists on_auth_user_updated on auth.users;
+create trigger on_auth_user_updated
+  after update of raw_user_meta_data on auth.users
+  for each row
+  execute function public.handle_discord_user();
+
+-- 4. Seguridad Row Level Security (RLS)
+-- ----------------------------------------------------------------------------
+
+alter table public.profiles enable row level security;
+alter table public.posts enable row level security;
+alter table public.likes enable row level security;
+alter table public.replies enable row level security;
+alter table public.retweets enable row level security;
+alter table public.follows enable row level security;
+alter table public.bookmarks enable row level security;
+alter table public.salseo_reactions enable row level security;
+alter table public.profile_wall_notes enable row level security;
+alter table public.notifications enable row level security;
+
+-- Políticas de profiles
+drop policy if exists "Perfiles visibles para todos" on public.profiles;
+create policy "Perfiles visibles para todos"
+  on public.profiles
+  for select
+  using (true);
+
+drop policy if exists "Usuarios crean su propio perfil" on public.profiles;
+create policy "Usuarios crean su propio perfil"
+  on public.profiles
+  for insert
+  with check (auth.uid() = id);
+
+drop policy if exists "Usuarios actualizan su propio perfil" on public.profiles;
+create policy "Usuarios actualizan su propio perfil"
+  on public.profiles
+  for update
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
+
+-- Políticas de posts
+drop policy if exists "Posts visibles para todos" on public.posts;
+create policy "Posts visibles para todos"
+  on public.posts
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados crean sus propios posts" on public.posts;
+create policy "Usuarios autenticados crean sus propios posts"
+  on public.posts
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios editan solo sus propios posts" on public.posts;
+create policy "Usuarios editan solo sus propios posts"
+  on public.posts
+  for update
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios borran solo sus propios posts" on public.posts;
+create policy "Usuarios borran solo sus propios posts"
+  on public.posts
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Políticas de likes
+drop policy if exists "Likes visibles para todos" on public.likes;
+create policy "Likes visibles para todos"
+  on public.likes
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados dan like como ellos mismos" on public.likes;
+create policy "Usuarios autenticados dan like como ellos mismos"
+  on public.likes
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios quitan solo sus propios likes" on public.likes;
+create policy "Usuarios quitan solo sus propios likes"
+  on public.likes
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Políticas de replies
+drop policy if exists "Respuestas visibles para todos" on public.replies;
+create policy "Respuestas visibles para todos"
+  on public.replies
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados crean sus propias respuestas" on public.replies;
+create policy "Usuarios autenticados crean sus propias respuestas"
+  on public.replies
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios borran solo sus propias respuestas" on public.replies;
+create policy "Usuarios borran solo sus propias respuestas"
+  on public.replies
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Políticas de retweets
+drop policy if exists "Retuits visibles para todos" on public.retweets;
+create policy "Retuits visibles para todos"
+  on public.retweets
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados retuitean como ellos mismos" on public.retweets;
+create policy "Usuarios autenticados retuitean como ellos mismos"
+  on public.retweets
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios quitan solo sus propios retuits" on public.retweets;
+create policy "Usuarios quitan solo sus propios retuits"
+  on public.retweets
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Políticas de follows
+drop policy if exists "Seguidores visibles para todos" on public.follows;
+create policy "Seguidores visibles para todos"
+  on public.follows
+  for select
+  using (true);
+
+drop policy if exists "Usuarios siguen como ellos mismos" on public.follows;
+create policy "Usuarios siguen como ellos mismos"
+  on public.follows
+  for insert
+  to authenticated
+  with check (auth.uid() = follower_id);
+
+drop policy if exists "Usuarios dejan de seguir solo por sí mismos" on public.follows;
+create policy "Usuarios dejan de seguir solo por sí mismos"
+  on public.follows
+  for delete
+  to authenticated
+  using (auth.uid() = follower_id);
+
+-- Políticas de bookmarks (ESTRICTAMENTE PRIVADAS)
+drop policy if exists "Bookmarks privados para su dueño" on public.bookmarks;
+create policy "Bookmarks privados para su dueño"
+  on public.bookmarks
+  for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Usuarios guardan sus propios bookmarks" on public.bookmarks;
+create policy "Usuarios guardan sus propios bookmarks"
+  on public.bookmarks
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios borran sus propios bookmarks" on public.bookmarks;
+create policy "Usuarios borran sus propios bookmarks"
+  on public.bookmarks
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Políticas de salseo_reactions
+drop policy if exists "Reacciones de salseo visibles para todos" on public.salseo_reactions;
+create policy "Reacciones de salseo visibles para todos"
+  on public.salseo_reactions
+  for select
+  using (true);
+
+drop policy if exists "Usuarios marcan salseo como ellos mismos" on public.salseo_reactions;
+create policy "Usuarios marcan salseo como ellos mismos"
+  on public.salseo_reactions
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios quitan su marca de salseo" on public.salseo_reactions;
+create policy "Usuarios quitan su marca de salseo"
+  on public.salseo_reactions
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Políticas de profile_wall_notes
+drop policy if exists "Notas del muro visibles para todos" on public.profile_wall_notes;
+create policy "Notas del muro visibles para todos"
+  on public.profile_wall_notes
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados firman muros" on public.profile_wall_notes;
+create policy "Usuarios autenticados firman muros"
+  on public.profile_wall_notes
+  for insert
+  to authenticated
+  with check (auth.uid() = author_id);
+
+drop policy if exists "Autor o dueño del perfil borra notas del muro" on public.profile_wall_notes;
+create policy "Autor o dueño del perfil borra notas del muro"
+  on public.profile_wall_notes
+  for delete
+  to authenticated
+  using (auth.uid() = author_id or auth.uid() = profile_id);
+
+-- Políticas de notifications (PRIVADAS)
+drop policy if exists "Usuarios ven solo sus notificaciones" on public.notifications;
+create policy "Usuarios ven solo sus notificaciones"
+  on public.notifications
+  for select
+  to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Usuarios actualizan solo sus notificaciones" on public.notifications;
+create policy "Usuarios actualizan solo sus notificaciones"
+  on public.notifications
+  for update
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios borran solo sus notificaciones" on public.notifications;
+create policy "Usuarios borran solo sus notificaciones"
+  on public.notifications
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- 5. Triggers automáticos para notificaciones
+-- ----------------------------------------------------------------------------
+
+create or replace function public.notify_on_like()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_user_id uuid;
+begin
+  select user_id into target_user_id from public.posts where id = new.post_id;
+  if target_user_id is not null and target_user_id <> new.user_id then
+    insert into public.notifications (user_id, actor_id, type, post_id)
+    values (target_user_id, new.user_id, 'like', new.post_id);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_like on public.likes;
+create trigger trg_notify_on_like
+  after insert on public.likes
+  for each row
+  execute function public.notify_on_like();
+
+create or replace function public.notify_on_reply()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_user_id uuid;
+begin
+  select user_id into target_user_id from public.posts where id = new.post_id;
+  if target_user_id is not null and target_user_id <> new.user_id then
+    insert into public.notifications (user_id, actor_id, type, post_id)
+    values (target_user_id, new.user_id, 'reply', new.post_id);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_reply on public.replies;
+create trigger trg_notify_on_reply
+  after insert on public.replies
+  for each row
+  execute function public.notify_on_reply();
+
+create or replace function public.notify_on_retweet()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_user_id uuid;
+begin
+  select user_id into target_user_id from public.posts where id = new.post_id;
+  if target_user_id is not null and target_user_id <> new.user_id then
+    insert into public.notifications (user_id, actor_id, type, post_id)
+    values (target_user_id, new.user_id, 'retweet', new.post_id);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_retweet on public.retweets;
+create trigger trg_notify_on_retweet
+  after insert on public.retweets
+  for each row
+  execute function public.notify_on_retweet();
+
+create or replace function public.notify_on_salseo()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target_user_id uuid;
+begin
+  select user_id into target_user_id from public.posts where id = new.post_id;
+  if target_user_id is not null and target_user_id <> new.user_id then
+    insert into public.notifications (user_id, actor_id, type, post_id)
+    values (target_user_id, new.user_id, 'eyes', new.post_id);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_salseo on public.salseo_reactions;
+create trigger trg_notify_on_salseo
+  after insert on public.salseo_reactions
+  for each row
+  execute function public.notify_on_salseo();
+
+create or replace function public.notify_on_follow()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.following_id <> new.follower_id then
+    insert into public.notifications (user_id, actor_id, type, post_id)
+    values (new.following_id, new.follower_id, 'follow', null);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_follow on public.follows;
+create trigger trg_notify_on_follow
+  after insert on public.follows
+  for each row
+  execute function public.notify_on_follow();
+
+create or replace function public.notify_on_quote()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  quoted_owner_id uuid;
+begin
+  -- Nunca revelar al autor si la cita es una confesión anónima
+  if new.quoted_post_id is not null and new.is_anonymous = false then
+    select user_id into quoted_owner_id from public.posts where id = new.quoted_post_id;
+    if quoted_owner_id is not null and quoted_owner_id <> new.user_id then
+      insert into public.notifications (user_id, actor_id, type, post_id)
+      values (quoted_owner_id, new.user_id, 'quote', new.id);
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_quote on public.posts;
+create trigger trg_notify_on_quote
+  after insert on public.posts
+  for each row
+  execute function public.notify_on_quote();
+
+create or replace function public.notify_on_wall_note()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.profile_id <> new.author_id then
+    insert into public.notifications (user_id, actor_id, type, post_id)
+    values (new.profile_id, new.author_id, 'wall_note', null);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_wall_note on public.profile_wall_notes;
+create trigger trg_notify_on_wall_note
+  after insert on public.profile_wall_notes
+  for each row
+  execute function public.notify_on_wall_note();
+
+-- 6. Storage para imágenes de posts (bucket público "post-images")
+-- ----------------------------------------------------------------------------
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'post-images',
+  'post-images',
+  true,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+)
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Imágenes de posts públicas" on storage.objects;
+create policy "Imágenes de posts públicas"
+  on storage.objects
+  for select
+  using (bucket_id = 'post-images');
+
+drop policy if exists "Usuarios suben imágenes a su carpeta" on storage.objects;
+create policy "Usuarios suben imágenes a su carpeta"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'post-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Usuarios borran sus propias imágenes" on storage.objects;
+create policy "Usuarios borran sus propias imágenes"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'post-images'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+-- 7. Supabase Realtime (eventos INSERT, UPDATE y DELETE con payload completo)
+-- ----------------------------------------------------------------------------
+
+alter table public.posts replica identity full;
+alter table public.likes replica identity full;
+alter table public.replies replica identity full;
+alter table public.retweets replica identity full;
+alter table public.salseo_reactions replica identity full;
+alter table public.follows replica identity full;
+alter table public.notifications replica identity full;
+alter table public.profile_wall_notes replica identity full;
+
+do $$
+declare
+  tbl text;
+  realtime_tables text[] := array[
+    'posts',
+    'likes',
+    'replies',
+    'retweets',
+    'salseo_reactions',
+    'follows',
+    'notifications',
+    'profile_wall_notes'
+  ];
+begin
+  foreach tbl in array realtime_tables
+  loop
+    if not exists (
+      select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = tbl
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', tbl);
+    end if;
+  end loop;
+end;
+$$;
