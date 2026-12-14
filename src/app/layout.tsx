@@ -25,9 +25,23 @@ function getSiteUrl(): URL {
 
 export const metadata: Metadata = {
   metadataBase: getSiteUrl(),
+  applicationName: "Tuiter",
   title: "Tuiter · Comunidad de Discord",
   description:
     "Microblogging en tiempo real para nuestra comunidad de amigos en Discord.",
+  appleWebApp: {
+    capable: true,
+    title: "Tuiter",
+    statusBarStyle: "black-translucent",
+  },
+  icons: {
+    icon: [
+      { url: "/icon", type: "image/png", sizes: "32x32" },
+      { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
+      { url: "/icons/icon-512.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
+  },
   openGraph: {
     title: "Tuiter · Comunidad de Discord",
     description:
@@ -66,6 +80,7 @@ export const viewport: Viewport = {
   themeColor: "#000000",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
