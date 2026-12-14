@@ -31,3 +31,7 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #3e4347;
 }
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

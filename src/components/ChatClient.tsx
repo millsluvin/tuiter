@@ -866,11 +866,11 @@ export function ChatClient({
 
         {/* Barra de avatares conectados ahora mismo */}
         {onlineUsers.length > 0 && (
-          <div className="flex items-center gap-2.5 border-t border-[#2f3336]/70 bg-[#16181c]/40 px-4 py-2">
+          <div className="flex items-center gap-2.5 border-t border-[#2f3336]/70 bg-[#16181c]/40 px-4 py-1.5">
             <span className="shrink-0 text-[11px] font-semibold text-[#71767b]">
               En línea:
             </span>
-            <div className="flex items-center gap-1.5 overflow-x-auto">
+            <div className="flex items-center gap-2 overflow-x-auto overflow-y-hidden px-1 py-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
               {visibleOnlineUsers.map((user) => (
                 <Link
                   key={user.userId}
@@ -888,7 +888,7 @@ export function ChatClient({
                 </Link>
               ))}
               {extraOnlineCount > 0 && (
-                <span className="rounded-full border border-[#2f3336] bg-[#16181c] px-2 py-0.5 text-[11px] font-bold text-[#e7e9ea]">
+                <span className="shrink-0 rounded-full border border-[#2f3336] bg-[#16181c] px-2 py-0.5 text-[11px] font-bold text-[#e7e9ea]">
                   +{extraOnlineCount}
                 </span>
               )}
