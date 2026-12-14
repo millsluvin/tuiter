@@ -427,7 +427,7 @@ export function FeedClient({
   return (
     <div>
       {/* Cabecera sticky con pestañas */}
-      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-black/80 backdrop-blur-md md:z-20 md:border-[#2f3336] md:bg-[#000000]/85">
+      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-black/80 pt-[env(safe-area-inset-top)] backdrop-blur-md md:z-20 md:border-[#2f3336] md:bg-[#000000]/85 md:pt-0">
         {/* Cabecera móvil compacta estilo X */}
         <div className="grid grid-cols-3 items-center px-4 py-2.5 md:hidden">
           <div className="flex items-center justify-start">

@@ -13,8 +13,10 @@ export interface ShellContext {
   unreadNotificationsCount: number;
 }
 
-export async function getShellContext(): Promise<ShellContext> {
-  const supabase = await createClient();
+export async function getShellContext(
+  existingSupabase?: Awaited<ReturnType<typeof createClient>>
+): Promise<ShellContext> {
+  const supabase = existingSupabase ?? (await createClient());
 
   const [authResult, membersResult] = await Promise.all([
     supabase.auth.getUser(),

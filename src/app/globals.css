@@ -9,8 +9,9 @@
 html,
 body {
   background-color: #000000;
-  color: #e7e9ea;
+  color: #ffffff;
   min-height: 100%;
+  overscroll-behavior-y: none;
 }
 
 /* Barras de desplazamiento discretas en modo oscuro */

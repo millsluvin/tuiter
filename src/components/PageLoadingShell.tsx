@@ -57,7 +57,7 @@ export function PageLoadingShell({
       {/* Barra inferior placeholder en móvil */}
       <div
         aria-hidden="true"
-        className="fixed inset-x-0 bottom-0 z-30 flex h-[54px] items-center justify-around border-t border-zinc-800/80 bg-[#000000]/95 px-2 md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex min-h-[54px] items-center justify-around border-t border-zinc-800/80 bg-[#000000]/95 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden"
       >
         <div className="h-6 w-10 rounded-full bg-zinc-900/80" />
         <div className="h-6 w-10 rounded-full bg-zinc-900/60" />

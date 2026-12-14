@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { getShellContext } from "@/lib/data";
 import { attachQuotedPosts } from "@/lib/post-actions";
 import { createClient } from "@/lib/supabase/server";
@@ -7,16 +8,15 @@ import {
   normalizePostRow,
   type RawPostRow,
 } from "@/types/database";
+import HomeLoading from "@/app/loading";
 import { AppShell } from "@/components/AppShell";
 import { FeedClient } from "@/components/FeedClient";
 import { SetupRequired } from "@/components/SetupRequired";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
-  if (!isSupabaseConfigured()) {
-    return <SetupRequired />;
-  }
+async function HomeFeedLoader() {
+  const supabase = await createClient();
 
   const [
     {
@@ -26,14 +26,15 @@ export default async function HomePage() {
       bookmarkedPostIds,
       unreadNotificationsCount,
     },
-    supabase,
-  ] = await Promise.all([getShellContext(), createClient()]);
-
-  const { data: rawPosts } = await supabase
-    .from("posts")
-    .select(POST_SELECT_FIELDS)
-    .order("created_at", { ascending: false })
-    .limit(60);
+    { data: rawPosts },
+  ] = await Promise.all([
+    getShellContext(supabase),
+    supabase
+      .from("posts")
+      .select(POST_SELECT_FIELDS)
+      .order("created_at", { ascending: false })
+      .limit(60),
+  ]);
 
   const currentUserId = currentProfile?.id ?? null;
   const bookmarkedSet = new Set(bookmarkedPostIds);
@@ -65,5 +66,17 @@ export default async function HomePage() {
         initialFollowingIds={followingIds}
       />
     </AppShell>
+  );
+}
+
+export default function HomePage() {
+  if (!isSupabaseConfigured()) {
+    return <SetupRequired />;
+  }
+
+  return (
+    <Suspense fallback={<HomeLoading />}>
+      <HomeFeedLoader />
+    </Suspense>
   );
 }

@@ -5,7 +5,7 @@ export default function HomeLoading() {
   return (
     <PageLoadingShell>
       {/* Cabecera skeleton */}
-      <div className="sticky top-0 z-30 border-b border-zinc-800/80 bg-black/80 backdrop-blur-md md:border-[#2f3336]">
+      <div className="sticky top-0 z-30 border-b border-zinc-800/80 bg-black/80 pt-[env(safe-area-inset-top)] backdrop-blur-md md:border-[#2f3336] md:pt-0">
         <div className="grid grid-cols-3 items-center px-4 py-2.5 md:hidden">
           <div className="flex justify-start">
             <div className="h-8 w-8 animate-pulse rounded-full bg-zinc-800" />

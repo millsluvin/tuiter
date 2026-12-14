@@ -442,7 +442,7 @@ export function AppShell({
       {/* Navegación inferior fija para móvil */}
       <nav
         aria-label="Navegación móvil"
-        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-zinc-800/80 bg-[#000000]/95 px-2 py-2 backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-zinc-800/80 bg-[#000000]/95 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
       >
         <Link
           href="/"
