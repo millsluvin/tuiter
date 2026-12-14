@@ -1,4 +1,8 @@
-import type { ProfileCardBgColor, WallNoteColor } from "@/types/database";
+import type {
+  ChatReactionEmoji,
+  ProfileCardBgColor,
+  WallNoteColor,
+} from "@/types/database";
 
 export const MAX_POST_LENGTH = 280;
 export const MAX_BIO_LENGTH = 160;
@@ -6,6 +10,14 @@ export const MAX_MOOD_TEXT_LENGTH = 60;
 export const MAX_WALL_NOTE_LENGTH = 160;
 export const MAX_ANON_QUESTION_LENGTH = 240;
 export const MAX_PROFILE_CARD_IMAGES = 3;
+export const MAX_CHAT_MESSAGE_LENGTH = 1000;
+export const CHAT_REACTION_EMOJIS: readonly ChatReactionEmoji[] = [
+  "❤️",
+  "😂",
+  "👀",
+  "🔥",
+  "👍",
+];
 export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const ALLOWED_IMAGE_TYPES = [
   "image/jpeg",
@@ -250,6 +262,28 @@ export function getProfileCardThemeClasses(color: ProfileCardBgColor): string {
     PROFILE_CARD_THEMES.find((item) => item.key === color)?.modalClass ??
     PROFILE_CARD_THEMES[0].modalClass
   );
+}
+
+export function formatChatTime(dateString: string): string {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+
+  const now = new Date();
+  const isSameDay =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+
+  if (isSameDay) {
+    return `${hours}:${minutes}`;
+  }
+
+  const day = date.getDate();
+  const month = SHORT_MONTHS_ES[date.getMonth()];
+  return `${day} ${month} · ${hours}:${minutes}`;
 }
 
 export function getProfileDisplayName(profile: {

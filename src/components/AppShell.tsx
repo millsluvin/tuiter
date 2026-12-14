@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Home, LogOut, User, Users } from "lucide-react";
+import { Bell, Home, LogOut, MessagesSquare, User, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { getProfileDisplayName } from "@/lib/utils";
 import type { Profile } from "@/types/database";
@@ -31,10 +31,87 @@ export function AppShell({
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [unreadCount, setUnreadCount] = useState(unreadNotificationsCount);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+  const isChat = pathname === "/chat";
 
   useEffect(() => {
     setUnreadCount(unreadNotificationsCount);
   }, [unreadNotificationsCount]);
+
+  useEffect(() => {
+    function handleChatRead() {
+      setUnreadChatCount(0);
+    }
+
+    window.addEventListener("tuiter:chat-read", handleChatRead);
+    return () => {
+      window.removeEventListener("tuiter:chat-read", handleChatRead);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isChat) {
+      setUnreadChatCount(0);
+      try {
+        localStorage.setItem("tuiter:chat-last-seen", new Date().toISOString());
+      } catch {
+        // Ignorar si localStorage no está disponible
+      }
+      return;
+    }
+
+    const supabase = createClient();
+    let cancelled = false;
+
+    async function loadUnreadChatCount() {
+      let lastSeen: string | null = null;
+      try {
+        lastSeen = localStorage.getItem("tuiter:chat-last-seen");
+        if (!lastSeen) {
+          lastSeen = new Date().toISOString();
+          localStorage.setItem("tuiter:chat-last-seen", lastSeen);
+          return;
+        }
+      } catch {
+        return;
+      }
+
+      let query = supabase
+        .from("chat_messages")
+        .select("id", { count: "exact", head: true })
+        .gt("created_at", lastSeen);
+
+      if (currentProfile?.id) {
+        query = query.neq("user_id", currentProfile.id);
+      }
+
+      const { count } = await query;
+      if (!cancelled && typeof count === "number") {
+        setUnreadChatCount(count);
+      }
+    }
+
+    loadUnreadChatCount();
+
+    const chatBadgeChannel = supabase
+      .channel("shell-chat-unread")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "chat_messages" },
+        (payload) => {
+          const senderId = (payload.new as { user_id?: string }).user_id;
+          if (currentProfile?.id && senderId === currentProfile.id) return;
+          setUnreadChatCount((prev) => prev + 1);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(chatBadgeChannel);
+    };
+  }, [currentProfile?.id, isChat]);
 
   useEffect(() => {
     function handleCustomUpdate(event: Event) {
@@ -189,6 +266,25 @@ export function AppShell({
                   </Link>
                 </>
               )}
+
+              <Link
+                href="/chat"
+                className={`flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
+                  isChat ? "font-bold text-white" : "font-normal text-[#e7e9ea]"
+                }`}
+              >
+                <div className="relative">
+                  <MessagesSquare
+                    className={`h-6 w-6 ${isChat ? "text-[#1d9bf0]" : ""}`}
+                  />
+                  {unreadChatCount > 0 && (
+                    <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1d9bf0] px-1 text-[10px] font-bold text-white">
+                      {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                    </span>
+                  )}
+                </div>
+                <span className="hidden xl:inline">Chat</span>
+              </Link>
             </nav>
           </div>
 
@@ -247,7 +343,11 @@ export function AppShell({
         </aside>
 
         {/* Columna central */}
-        <main className="min-h-screen w-full max-w-[600px] border-x border-[#2f3336] pb-20 md:pb-0">
+        <main
+          className={`min-h-screen w-full max-w-[600px] border-x border-[#2f3336] ${
+            isChat ? "pb-0" : "pb-20 md:pb-0"
+          }`}
+        >
           {children}
         </main>
 
@@ -377,6 +477,23 @@ export function AppShell({
             >
               <User className="h-5 w-5" />
               <span>Perfil</span>
+            </Link>
+
+            <Link
+              href="/chat"
+              className={`relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
+                isChat ? "font-semibold text-[#1d9bf0]" : "text-[#71767b]"
+              }`}
+            >
+              <div className="relative">
+                <MessagesSquare className="h-5 w-5" />
+                {unreadChatCount > 0 && (
+                  <span className="absolute -right-1.5 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-[#1d9bf0] px-1 text-[9px] font-bold text-white">
+                    {unreadChatCount > 9 ? "9+" : unreadChatCount}
+                  </span>
+                )}
+              </div>
+              <span>Chat</span>
             </Link>
 
             <button

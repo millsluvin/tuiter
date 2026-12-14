@@ -287,6 +287,26 @@ begin
 end;
 $$;
 
+create table if not exists public.chat_messages (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  content text not null check (
+    char_length(trim(content)) > 0
+    and char_length(content) <= 1000
+  ),
+  reply_to_id uuid references public.chat_messages(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.chat_message_reactions (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null references public.chat_messages(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  emoji text not null check (emoji in ('❤️', '😂', '👀', '🔥', '👍')),
+  created_at timestamptz not null default now(),
+  unique (message_id, user_id, emoji)
+);
+
 -- 2. Índices para rendimiento
 -- ----------------------------------------------------------------------------
 
@@ -306,6 +326,9 @@ create index if not exists idx_salseo_user_id on public.salseo_reactions (user_i
 create index if not exists idx_wall_notes_profile_id_created_at on public.profile_wall_notes (profile_id, created_at desc);
 create index if not exists idx_anon_questions_profile_created on public.profile_anonymous_questions (profile_id, created_at desc);
 create index if not exists idx_notifications_user_id_created_at on public.notifications (user_id, created_at desc);
+create index if not exists idx_chat_messages_created_at on public.chat_messages (created_at desc);
+create index if not exists idx_chat_messages_reply_to_id on public.chat_messages (reply_to_id);
+create index if not exists idx_chat_reactions_message_id on public.chat_message_reactions (message_id);
 
 -- 3. Sincronización automática de usuario de Discord -> public.profiles
 -- ----------------------------------------------------------------------------
@@ -384,6 +407,8 @@ alter table public.profile_wall_notes enable row level security;
 alter table public.profile_anonymous_questions enable row level security;
 alter table public.profile_cards enable row level security;
 alter table public.notifications enable row level security;
+alter table public.chat_messages enable row level security;
+alter table public.chat_message_reactions enable row level security;
 
 -- Políticas de profiles
 drop policy if exists "Perfiles visibles para todos" on public.profiles;
@@ -647,6 +672,57 @@ create policy "Usuarios borran su propia tarjeta de perfil"
 
 grant select on public.profile_cards to anon;
 grant select, insert, update, delete on public.profile_cards to authenticated;
+
+-- Políticas de chat_messages (aislado de posts y perfiles)
+grant usage on schema public to anon, authenticated;
+grant select on table public.chat_messages to anon;
+grant select, insert, delete on table public.chat_messages to authenticated;
+grant all on table public.chat_messages to service_role;
+
+drop policy if exists "Mensajes de chat visibles para todos" on public.chat_messages;
+create policy "Mensajes de chat visibles para todos"
+  on public.chat_messages
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados envían mensajes al chat" on public.chat_messages;
+create policy "Usuarios autenticados envían mensajes al chat"
+  on public.chat_messages
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Autores borran sus propios mensajes de chat" on public.chat_messages;
+create policy "Autores borran sus propios mensajes de chat"
+  on public.chat_messages
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Políticas de chat_message_reactions
+grant select on table public.chat_message_reactions to anon;
+grant select, insert, delete on table public.chat_message_reactions to authenticated;
+grant all on table public.chat_message_reactions to service_role;
+
+drop policy if exists "Reacciones del chat visibles para todos" on public.chat_message_reactions;
+create policy "Reacciones del chat visibles para todos"
+  on public.chat_message_reactions
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados reaccionan en el chat" on public.chat_message_reactions;
+create policy "Usuarios autenticados reaccionan en el chat"
+  on public.chat_message_reactions
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios quitan sus propias reacciones del chat" on public.chat_message_reactions;
+create policy "Usuarios quitan sus propias reacciones del chat"
+  on public.chat_message_reactions
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
 
 -- Políticas de notifications (PRIVADAS)
 drop policy if exists "Usuarios ven solo sus notificaciones" on public.notifications;
@@ -1001,6 +1077,8 @@ alter table public.notifications replica identity full;
 alter table public.profile_wall_notes replica identity full;
 alter table public.profile_anonymous_questions replica identity full;
 alter table public.profile_cards replica identity full;
+alter table public.chat_messages replica identity full;
+alter table public.chat_message_reactions replica identity full;
 
 do $$
 declare
@@ -1015,7 +1093,9 @@ declare
     'notifications',
     'profile_wall_notes',
     'profile_anonymous_questions',
-    'profile_cards'
+    'profile_cards',
+    'chat_messages',
+    'chat_message_reactions'
   ];
 begin
   foreach tbl in array realtime_tables

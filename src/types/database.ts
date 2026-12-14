@@ -131,6 +131,32 @@ export interface ProfileCardData {
   updated_at: string;
 }
 
+export type ChatReactionEmoji = "❤️" | "😂" | "👀" | "🔥" | "👍";
+
+export interface ChatReactionRecord {
+  id: string;
+  message_id: string;
+  user_id: string;
+  emoji: ChatReactionEmoji;
+}
+
+export interface ChatReplySummary {
+  id: string;
+  content: string;
+  author: Profile;
+}
+
+export interface ChatMessageWithMeta {
+  id: string;
+  user_id: string;
+  content: string;
+  reply_to_id: string | null;
+  reply_to: ChatReplySummary | null;
+  created_at: string;
+  author: Profile;
+  reactions: ChatReactionRecord[];
+}
+
 export type NotificationType =
   | "like"
   | "reply"
@@ -259,6 +285,23 @@ export const NOTIFICATION_SELECT_FIELDS = `
   )
 `;
 
+export const CHAT_MESSAGE_SELECT_FIELDS = `
+  id,
+  user_id,
+  content,
+  reply_to_id,
+  created_at,
+  author:profiles!user_id (
+    ${PROFILE_SELECT_FIELDS}
+  ),
+  reactions:chat_message_reactions (
+    id,
+    message_id,
+    user_id,
+    emoji
+  )
+`;
+
 interface RawProfileInput {
   id?: unknown;
   username?: unknown;
@@ -362,6 +405,23 @@ export interface RawNotificationRow {
     | { id?: unknown; content?: unknown; image_url?: unknown }
     | Array<{ id?: unknown; content?: unknown; image_url?: unknown }>
     | null;
+}
+
+export interface RawChatReactionInput {
+  id?: unknown;
+  message_id?: unknown;
+  user_id?: unknown;
+  emoji?: unknown;
+}
+
+export interface RawChatMessageRow {
+  id: string;
+  user_id: string;
+  content: string;
+  reply_to_id?: string | null;
+  created_at: string;
+  author: RawProfileInput | RawProfileInput[] | null;
+  reactions?: RawChatReactionInput[] | null;
 }
 
 function asString(value: unknown, fallback = ""): string {
@@ -601,5 +661,45 @@ export function normalizeNotificationRow(
       ? normalizeProfile(actorObj, row.actor_id ?? "")
       : null,
     post_snippet: postSnippet,
+  };
+}
+
+const VALID_CHAT_EMOJIS: Set<ChatReactionEmoji> = new Set([
+  "❤️",
+  "😂",
+  "👀",
+  "🔥",
+  "👍",
+]);
+
+export function normalizeChatMessageRow(
+  row: RawChatMessageRow
+): ChatMessageWithMeta {
+  const rawReactions = Array.isArray(row.reactions) ? row.reactions : [];
+  const reactions: ChatReactionRecord[] = rawReactions
+    .filter(
+      (r): r is { id: string; message_id: string; user_id: string; emoji: ChatReactionEmoji } =>
+        typeof r?.id === "string" &&
+        typeof r?.message_id === "string" &&
+        typeof r?.user_id === "string" &&
+        typeof r?.emoji === "string" &&
+        VALID_CHAT_EMOJIS.has(r.emoji as ChatReactionEmoji)
+    )
+    .map((r) => ({
+      id: r.id,
+      message_id: r.message_id,
+      user_id: r.user_id,
+      emoji: r.emoji,
+    }));
+
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    content: row.content,
+    reply_to_id: row.reply_to_id ?? null,
+    reply_to: null,
+    created_at: row.created_at,
+    author: normalizeProfile(row.author, row.user_id),
+    reactions,
   };
 }
