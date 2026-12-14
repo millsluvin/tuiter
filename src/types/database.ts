@@ -109,6 +109,16 @@ export interface AnonymousQuestion {
   created_at: string;
 }
 
+export type ProfileCardBgColor =
+  | "obsidian"
+  | "midnight"
+  | "amethyst"
+  | "rosewood"
+  | "emerald"
+  | "amber"
+  | "crimson"
+  | "slate";
+
 export interface ProfileCardData {
   profile_id: string;
   favorite_song: string;
@@ -117,6 +127,7 @@ export interface ProfileCardData {
   fun_fact: string;
   likes_freeform: string;
   images: string[];
+  bg_color: ProfileCardBgColor;
   updated_at: string;
 }
 
@@ -226,6 +237,7 @@ export const PROFILE_CARD_SELECT_FIELDS = `
   fun_fact,
   likes_freeform,
   images,
+  bg_color,
   updated_at
 `;
 
@@ -333,6 +345,7 @@ export interface RawProfileCardRow {
   fun_fact?: string | null;
   likes_freeform?: string | null;
   images?: unknown;
+  bg_color?: string | null;
   updated_at?: string | null;
 }
 
@@ -517,6 +530,26 @@ export function normalizeAnonQuestionRow(
   };
 }
 
+const VALID_PROFILE_CARD_COLORS: Set<ProfileCardBgColor> = new Set([
+  "obsidian",
+  "midnight",
+  "amethyst",
+  "rosewood",
+  "emerald",
+  "amber",
+  "crimson",
+  "slate",
+]);
+
+function normalizeProfileCardBgColor(
+  value: string | null | undefined
+): ProfileCardBgColor {
+  if (value && VALID_PROFILE_CARD_COLORS.has(value as ProfileCardBgColor)) {
+    return value as ProfileCardBgColor;
+  }
+  return "obsidian";
+}
+
 export function normalizeProfileCardRow(
   row: RawProfileCardRow
 ): ProfileCardData {
@@ -533,6 +566,7 @@ export function normalizeProfileCardRow(
     fun_fact: asString(row.fun_fact, ""),
     likes_freeform: asString(row.likes_freeform, ""),
     images,
+    bg_color: normalizeProfileCardBgColor(row.bg_color),
     updated_at: asString(row.updated_at, new Date().toISOString()),
   };
 }

@@ -219,8 +219,36 @@ create table if not exists public.profile_cards (
   fun_fact text not null default '' check (char_length(fun_fact) <= 200),
   likes_freeform text not null default '' check (char_length(likes_freeform) <= 400),
   images text[] not null default '{}' check (cardinality(images) <= 3),
+  bg_color text not null default 'obsidian',
   updated_at timestamptz not null default now()
 );
+
+alter table public.profile_cards
+  add column if not exists bg_color text not null default 'obsidian';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'profile_cards_bg_color_check'
+      and conrelid = 'public.profile_cards'::regclass
+  ) then
+    alter table public.profile_cards
+      add constraint profile_cards_bg_color_check check (
+        bg_color in (
+          'obsidian',
+          'midnight',
+          'amethyst',
+          'rosewood',
+          'emerald',
+          'amber',
+          'crimson',
+          'slate'
+        )
+      );
+  end if;
+end;
+$$;
 
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),

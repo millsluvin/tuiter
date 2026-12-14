@@ -9,6 +9,7 @@ import {
   ImagePlus,
   Loader2,
   Music,
+  Palette,
   Pencil,
   Quote,
   Sparkles,
@@ -20,13 +21,16 @@ import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_SIZE_BYTES,
   MAX_PROFILE_CARD_IMAGES,
+  PROFILE_CARD_THEMES,
   extractStoragePath,
+  getProfileCardThemeClasses,
   getProfileDisplayName,
 } from "@/lib/utils";
 import {
   PROFILE_CARD_SELECT_FIELDS,
   normalizeProfileCardRow,
   type Profile,
+  type ProfileCardBgColor,
   type ProfileCardData,
   type RawProfileCardRow,
 } from "@/types/database";
@@ -54,6 +58,9 @@ export function ProfileCardModal({
   const [funFact, setFunFact] = useState(card?.fun_fact ?? "");
   const [likesFreeform, setLikesFreeform] = useState(card?.likes_freeform ?? "");
   const [images, setImages] = useState<string[]>(card?.images ?? []);
+  const [bgColor, setBgColor] = useState<ProfileCardBgColor>(
+    card?.bg_color ?? "obsidian"
+  );
   const [removedUrls, setRemovedUrls] = useState<string[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -67,6 +74,7 @@ export function ProfileCardModal({
     setFunFact(card?.fun_fact ?? "");
     setLikesFreeform(card?.likes_freeform ?? "");
     setImages(card?.images ?? []);
+    setBgColor(card?.bg_color ?? "obsidian");
     setRemovedUrls([]);
   }, [card]);
 
@@ -170,6 +178,7 @@ export function ProfileCardModal({
         fun_fact: funFact.trim(),
         likes_freeform: likesFreeform.trim(),
         images: images.slice(0, MAX_PROFILE_CARD_IMAGES),
+        bg_color: bgColor,
         updated_at: new Date().toISOString(),
       };
 
@@ -217,10 +226,16 @@ export function ProfileCardModal({
     setFunFact(card?.fun_fact ?? "");
     setLikesFreeform(card?.likes_freeform ?? "");
     setImages(card?.images ?? []);
+    setBgColor(card?.bg_color ?? "obsidian");
     setRemovedUrls([]);
     setError(null);
     setEditing(false);
   }
+
+  const activeBgColor: ProfileCardBgColor = editing
+    ? bgColor
+    : (card?.bg_color ?? "obsidian");
+  const activeThemeClass = getProfileCardThemeClasses(activeBgColor);
 
   return (
     <div
@@ -232,10 +247,10 @@ export function ProfileCardModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#2f3336] bg-[#000000] shadow-2xl"
+        className={`flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border shadow-2xl transition-colors duration-200 ${activeThemeClass}`}
       >
         {/* Cabecera modal */}
-        <div className="flex items-center justify-between border-b border-[#2f3336] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <div className="flex items-center gap-2">
             <IdCard className="h-5 w-5 text-[#1d9bf0]" />
             <h2 className="text-base font-extrabold text-white">
@@ -269,7 +284,7 @@ export function ProfileCardModal({
         {/* Contenido scrollable */}
         <div className="overflow-y-auto p-4 sm:p-5">
           {/* Resumen usuario */}
-          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-[#2f3336] bg-gradient-to-r from-[#0b192c]/80 via-[#16181c] to-[#16181c] p-3.5">
+          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-white/10 bg-black/30 p-3.5">
             <Avatar src={profile.avatar_url} alt={displayName} size="lg" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -289,6 +304,37 @@ export function ProfileCardModal({
 
           {editing ? (
             <form onSubmit={handleSave} className="space-y-3.5">
+              {/* Selector de color de fondo */}
+              <div className="rounded-2xl border border-white/10 bg-black/30 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Palette className="h-3.5 w-3.5 text-[#1d9bf0]" />
+                    Color de fondo de la tarjeta
+                  </span>
+                  <span className="text-[11px] text-[#71767b]">
+                    {PROFILE_CARD_THEMES.find((t) => t.key === bgColor)?.label}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {PROFILE_CARD_THEMES.map((theme) => (
+                    <button
+                      key={theme.key}
+                      type="button"
+                      onClick={() => setBgColor(theme.key)}
+                      title={theme.label}
+                      aria-label={`Fondo ${theme.label}`}
+                      className={`h-7 w-7 rounded-full border transition ${
+                        theme.swatchClass
+                      } ${
+                        bgColor === theme.key
+                          ? "scale-110 ring-2 ring-white ring-offset-2 ring-offset-black"
+                          : "opacity-80 hover:opacity-100"
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-white">
                   <Music className="h-3.5 w-3.5 text-[#1d9bf0]" />
@@ -300,7 +346,7 @@ export function ProfileCardModal({
                   onChange={(e) => setFavoriteSong(e.target.value)}
                   maxLength={120}
                   placeholder="Ej: Bad Bunny, Daft Punk - Instant Crush..."
-                  className="w-full rounded-xl border border-[#2f3336] bg-[#16181c] px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
+                  className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
                 />
               </div>
 
@@ -315,7 +361,7 @@ export function ProfileCardModal({
                   onChange={(e) => setFavoriteFood(e.target.value)}
                   maxLength={120}
                   placeholder="Ej: Ramen picante, té matcha frío..."
-                  className="w-full rounded-xl border border-[#2f3336] bg-[#16181c] px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
+                  className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
                 />
               </div>
 
@@ -330,7 +376,7 @@ export function ProfileCardModal({
                   onChange={(e) => setFavoriteMedia(e.target.value)}
                   maxLength={120}
                   placeholder="Ej: Elden Ring, Breaking Bad, Interstellar..."
-                  className="w-full rounded-xl border border-[#2f3336] bg-[#16181c] px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
+                  className="w-full rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
                 />
               </div>
 
@@ -345,7 +391,7 @@ export function ProfileCardModal({
                   maxLength={200}
                   rows={2}
                   placeholder="Algo random tuyo o una frase mítica del grupo..."
-                  className="w-full resize-none rounded-xl border border-[#2f3336] bg-[#16181c] px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
+                  className="w-full resize-none rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
                 />
               </div>
 
@@ -360,11 +406,11 @@ export function ProfileCardModal({
                   maxLength={400}
                   rows={3}
                   placeholder="Cuenta libremente tus hobbies, manías, gustos musicales, planes..."
-                  className="w-full resize-none rounded-xl border border-[#2f3336] bg-[#16181c] px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
+                  className="w-full resize-none rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
                 />
               </div>
 
-              {/* Imágenes adjuntas (hasta 3) */}
+              {/* Imágenes adjuntas (hasta 3, sin recortar) */}
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-xs font-semibold text-white">
@@ -383,7 +429,7 @@ export function ProfileCardModal({
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={uploadingImage || saving}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] px-3 py-1 text-xs font-semibold text-[#1d9bf0] transition hover:bg-[#1d9bf0]/10 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/30 px-3 py-1 text-xs font-semibold text-[#1d9bf0] transition hover:bg-[#1d9bf0]/15 disabled:opacity-50"
                       >
                         {uploadingImage ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -399,22 +445,28 @@ export function ProfileCardModal({
                 </div>
 
                 {images.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2">
+                  <div
+                    className={`grid gap-2.5 ${
+                      images.length === 1
+                        ? "grid-cols-1"
+                        : "grid-cols-1 sm:grid-cols-2"
+                    }`}
+                  >
                     {images.map((url) => (
                       <div
                         key={url}
-                        className="relative aspect-square overflow-hidden rounded-xl border border-[#2f3336] bg-[#16181c]"
+                        className="relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/40 p-1.5"
                       >
                         <img
                           src={url}
                           alt="Imagen de tarjeta"
-                          className="h-full w-full object-cover"
+                          className="h-auto max-h-56 w-full rounded-lg object-contain"
                         />
                         <button
                           type="button"
                           onClick={() => handleRemoveImage(url)}
                           aria-label="Quitar imagen"
-                          className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/80 text-white hover:bg-rose-600"
+                          className="absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/80 text-white hover:bg-rose-600"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -430,7 +482,7 @@ export function ProfileCardModal({
                 </p>
               )}
 
-              <div className="flex items-center justify-end gap-2 border-t border-[#2f3336] pt-3">
+              <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-3">
                 <button
                   type="button"
                   onClick={handleCancelEdit}
@@ -454,7 +506,7 @@ export function ProfileCardModal({
               </div>
             </form>
           ) : !hasAnyContent ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#2f3336] bg-[#16181c]/40 px-6 py-12 text-center">
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/25 px-6 py-12 text-center">
               <Sparkles className="mb-2 h-7 w-7 text-[#1d9bf0]" />
               <p className="text-sm font-bold text-white">
                 {isOwner
@@ -463,7 +515,7 @@ export function ProfileCardModal({
               </p>
               <p className="mt-1 max-w-sm text-xs text-[#71767b]">
                 {isOwner
-                  ? "Añade tu música, comida, juegos o fotos favoritas para que el grupo te conozca mejor."
+                  ? "Añade tu música, comida, juegos, fotos o color de fondo favorito para que el grupo te conozca mejor."
                   : "Cuando complete sus gustos y fotos aparecerán aquí."}
               </p>
               {isOwner && (
@@ -481,7 +533,7 @@ export function ProfileCardModal({
             <div className="space-y-3">
               <div className="grid gap-2.5 sm:grid-cols-2">
                 {card?.favorite_song && (
-                  <div className="rounded-2xl border border-[#2f3336] bg-[#16181c]/70 p-3">
+                  <div className="rounded-2xl border border-white/10 bg-black/30 p-3">
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#1d9bf0]">
                       <Music className="h-3.5 w-3.5" />
                       Música favorita
@@ -493,7 +545,7 @@ export function ProfileCardModal({
                 )}
 
                 {card?.favorite_food && (
-                  <div className="rounded-2xl border border-[#2f3336] bg-[#16181c]/70 p-3">
+                  <div className="rounded-2xl border border-white/10 bg-black/30 p-3">
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-400">
                       <Utensils className="h-3.5 w-3.5" />
                       Comida / bebida
@@ -505,7 +557,7 @@ export function ProfileCardModal({
                 )}
 
                 {card?.favorite_media && (
-                  <div className="rounded-2xl border border-[#2f3336] bg-[#16181c]/70 p-3 sm:col-span-2">
+                  <div className="rounded-2xl border border-white/10 bg-black/30 p-3 sm:col-span-2">
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-400">
                       <Gamepad2 className="h-3.5 w-3.5" />
                       Juego / serie / peli
@@ -518,7 +570,7 @@ export function ProfileCardModal({
               </div>
 
               {card?.fun_fact && (
-                <div className="rounded-2xl border border-purple-500/25 bg-purple-500/5 p-3.5">
+                <div className="rounded-2xl border border-purple-400/25 bg-black/30 p-3.5">
                   <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-purple-300">
                     <Quote className="h-3.5 w-3.5" />
                     Frase o dato curioso
@@ -530,7 +582,7 @@ export function ProfileCardModal({
               )}
 
               {card?.likes_freeform && (
-                <div className="rounded-2xl border border-[#2f3336] bg-[#16181c]/70 p-3.5">
+                <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5">
                   <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-rose-400">
                     <HeartHandshake className="h-3.5 w-3.5" />
                     Cosas que me flipan
@@ -547,12 +599,10 @@ export function ProfileCardModal({
                     Galería
                   </p>
                   <div
-                    className={`grid gap-2 ${
+                    className={`grid gap-2.5 ${
                       card!.images.length === 1
                         ? "grid-cols-1"
-                        : card!.images.length === 2
-                          ? "grid-cols-2"
-                          : "grid-cols-3"
+                        : "grid-cols-1 sm:grid-cols-2"
                     }`}
                   >
                     {card!.images.map((url) => (
@@ -561,13 +611,13 @@ export function ProfileCardModal({
                         href={url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="group overflow-hidden rounded-2xl border border-[#2f3336] bg-[#16181c]"
+                        className="group flex items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black/35 p-1.5"
                       >
                         <img
                           src={url}
                           alt={`Foto de ${displayName}`}
                           loading="lazy"
-                          className="h-44 w-full object-cover transition duration-200 group-hover:scale-[1.03]"
+                          className="h-auto max-h-80 w-full rounded-xl object-contain transition duration-200 group-hover:scale-[1.02]"
                         />
                       </a>
                     ))}

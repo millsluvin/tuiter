@@ -1,4 +1,4 @@
-import type { WallNoteColor } from "@/types/database";
+import type { ProfileCardBgColor, WallNoteColor } from "@/types/database";
 
 export const MAX_POST_LENGTH = 280;
 export const MAX_BIO_LENGTH = 160;
@@ -179,6 +179,76 @@ export function getWallNoteColorClasses(color: WallNoteColor): string {
   return (
     WALL_NOTE_COLORS.find((item) => item.key === color)?.cardClass ??
     WALL_NOTE_COLORS[0].cardClass
+  );
+}
+
+export const PROFILE_CARD_THEMES: Array<{
+  key: ProfileCardBgColor;
+  label: string;
+  modalClass: string;
+  swatchClass: string;
+}> = [
+  {
+    key: "obsidian",
+    label: "Negro puro",
+    modalClass: "border-[#2f3336] bg-[#08090c]",
+    swatchClass: "bg-[#0d0f14] border-[#536471]",
+  },
+  {
+    key: "midnight",
+    label: "Azul noche",
+    modalClass:
+      "border-sky-500/35 bg-gradient-to-br from-[#071426] via-[#0a192f] to-[#08101c]",
+    swatchClass: "bg-[#0d2747] border-sky-400",
+  },
+  {
+    key: "amethyst",
+    label: "Amatista",
+    modalClass:
+      "border-purple-500/35 bg-gradient-to-br from-[#160b29] via-[#1c1033] to-[#0c0818]",
+    swatchClass: "bg-[#311859] border-purple-400",
+  },
+  {
+    key: "rosewood",
+    label: "Rosa neón",
+    modalClass:
+      "border-pink-500/35 bg-gradient-to-br from-[#230b1b] via-[#2b0f22] to-[#120710]",
+    swatchClass: "bg-[#4d1839] border-pink-400",
+  },
+  {
+    key: "emerald",
+    label: "Esmeralda",
+    modalClass:
+      "border-emerald-500/35 bg-gradient-to-br from-[#071f17] via-[#0a291e] to-[#06130f]",
+    swatchClass: "bg-[#114533] border-emerald-400",
+  },
+  {
+    key: "amber",
+    label: "Ámbar cálido",
+    modalClass:
+      "border-amber-500/35 bg-gradient-to-br from-[#241606] via-[#2c1b09] to-[#120c05]",
+    swatchClass: "bg-[#4f300d] border-amber-400",
+  },
+  {
+    key: "crimson",
+    label: "Carmesí",
+    modalClass:
+      "border-rose-500/35 bg-gradient-to-br from-[#240a0e] via-[#2e0e14] to-[#130609]",
+    swatchClass: "bg-[#541822] border-rose-400",
+  },
+  {
+    key: "slate",
+    label: "Grafito",
+    modalClass:
+      "border-slate-400/35 bg-gradient-to-br from-[#141923] via-[#1b2230] to-[#0e121a]",
+    swatchClass: "bg-[#283246] border-slate-300",
+  },
+];
+
+export function getProfileCardThemeClasses(color: ProfileCardBgColor): string {
+  return (
+    PROFILE_CARD_THEMES.find((item) => item.key === color)?.modalClass ??
+    PROFILE_CARD_THEMES[0].modalClass
   );
 }
 
