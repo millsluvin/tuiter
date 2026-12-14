@@ -1,0 +1,51 @@
+interface SantaHatIconProps {
+  className?: string;
+}
+
+export function SantaHatIcon({ className = "h-6 w-6" }: SantaHatIconProps) {
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={className}
+    >
+      {/* Cuerpo rojo del gorro */}
+      <path
+        d="M5.5 20.5C6.2 12.8 11.4 7.5 18.2 7.5C21.8 7.5 24.4 9.1 26.2 11.8C24.1 11.4 22.3 12.1 21.1 13.7C19.2 16.2 19.6 18.8 20.3 20.5H5.5Z"
+        fill="#EF4444"
+      />
+      {/* Sombra sutil para volumen en fondo oscuro */}
+      <path
+        d="M18.2 7.5C21.8 7.5 24.4 9.1 26.2 11.8C24.1 11.4 22.3 12.1 21.1 13.7C19.8 15.4 19.5 17.3 19.8 18.9C17.2 15.8 15.9 11.8 16.7 7.7C17.2 7.6 17.7 7.5 18.2 7.5Z"
+        fill="#DC2626"
+      />
+      {/* Punta caída hacia la derecha */}
+      <path
+        d="M19.2 8.2C22.4 8.2 25.1 10.1 26.1 13.1C24.3 13.2 22.9 14.1 22.1 15.4C21.2 12.9 20.1 10.3 19.2 8.2Z"
+        fill="#DC2626"
+      />
+      {/* Borla blanca */}
+      <circle cx="25.8" cy="14.2" r="3.1" fill="#FFFFFF" />
+      <circle cx="25.2" cy="13.6" r="1.2" fill="#F1F5F9" />
+      {/* Borde mullido blanco */}
+      <rect
+        x="4"
+        y="19.5"
+        width="18.5"
+        height="5.2"
+        rx="2.6"
+        fill="#F8FAFC"
+      />
+      <rect
+        x="4.8"
+        y="22.4"
+        width="16.9"
+        height="2.1"
+        rx="1.05"
+        fill="#E2E8F0"
+      />
+    </svg>
+  );
+}

@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { Radio } from "lucide-react";
+import { SantaHatIcon } from "@/components/SantaHatIcon";
 
 export default function NotFound() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-[#000000] px-4 text-center text-[#e7e9ea]">
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#16181c] text-[#1d9bf0]">
-        <Radio className="h-6 w-6" />
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[#2f3336] bg-[#16181c]">
+        <SantaHatIcon className="h-7 w-7" />
       </div>
       <h1 className="text-2xl font-extrabold text-white">
         Página no encontrada

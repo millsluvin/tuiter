@@ -1,11 +1,12 @@
-import { Database, FileCode2, KeyRound, Radio } from "lucide-react";
+import { Database, FileCode2, KeyRound } from "lucide-react";
+import { SantaHatIcon } from "@/components/SantaHatIcon";
 
 export function SetupRequired() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#000000] px-4 py-12 text-[#e7e9ea]">
       <div className="w-full max-w-xl rounded-2xl border border-[#2f3336] bg-[#16181c] p-6 sm:p-8">
-        <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-[#1d9bf0]/15 px-3 py-1 text-xs font-semibold text-[#1d9bf0]">
-          <Radio className="h-3.5 w-3.5" />
+        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#2f3336] bg-black/40 px-3 py-1 text-xs font-semibold text-[#e7e9ea]">
+          <SantaHatIcon className="h-4 w-4" />
           Tuiter · Configuración inicial
         </div>
 

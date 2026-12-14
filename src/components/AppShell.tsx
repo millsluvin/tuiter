@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Home, LogOut, Radio, User, Users } from "lucide-react";
+import { Bell, Home, LogOut, User, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { getProfileDisplayName } from "@/lib/utils";
 import type { Profile } from "@/types/database";
 import { Avatar } from "@/components/Avatar";
 import { DiscordLoginButton } from "@/components/DiscordLoginButton";
 import { FollowButton } from "@/components/FollowButton";
+import { SantaHatIcon } from "@/components/SantaHatIcon";
 
 interface AppShellProps {
   currentProfile: Profile | null;
@@ -127,8 +128,8 @@ export function AppShell({
               className="mb-2 flex items-center gap-3 self-center rounded-full p-3 transition hover:bg-[#16181c] xl:self-start"
               title="Tuiter"
             >
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1d9bf0] text-white shadow-sm shadow-[#1d9bf0]/30">
-                <Radio className="h-5 w-5" />
+              <div className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2f3336] bg-[#16181c] shadow-sm shadow-black/50">
+                <SantaHatIcon className="h-6 w-6" />
               </div>
               <span className="hidden text-xl font-extrabold tracking-tight text-white xl:inline">
                 Tuiter
