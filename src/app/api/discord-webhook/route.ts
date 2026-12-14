@@ -99,8 +99,8 @@ export async function POST(request: Request) {
     timestamp: post.created_at,
     footer: {
       text: isAnonymous
-        ? "Pulso · Confesión anónima"
-        : "Pulso · Comunidad de Discord",
+        ? "Tuiter · Confesión anónima"
+        : "Tuiter · Comunidad de Discord",
     },
   };
 
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        username: "Pulso",
+        username: "Tuiter",
         embeds: [embed],
       }),
     });

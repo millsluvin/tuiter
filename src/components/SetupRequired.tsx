@@ -6,7 +6,7 @@ export function SetupRequired() {
       <div className="w-full max-w-xl rounded-2xl border border-[#2f3336] bg-[#16181c] p-6 sm:p-8">
         <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-[#1d9bf0]/15 px-3 py-1 text-xs font-semibold text-[#1d9bf0]">
           <Radio className="h-3.5 w-3.5" />
-          Pulso · Configuración inicial
+          Tuiter · Configuración inicial
         </div>
 
         <h1 className="text-2xl font-bold tracking-tight text-white">

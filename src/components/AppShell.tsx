@@ -125,13 +125,13 @@ export function AppShell({
             <Link
               href="/"
               className="mb-2 flex items-center gap-3 self-center rounded-full p-3 transition hover:bg-[#16181c] xl:self-start"
-              title="Pulso"
+              title="Tuiter"
             >
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1d9bf0] text-white shadow-sm shadow-[#1d9bf0]/30">
                 <Radio className="h-5 w-5" />
               </div>
               <span className="hidden text-xl font-extrabold tracking-tight text-white xl:inline">
-                Pulso
+                Tuiter
               </span>
             </Link>
 

@@ -8,7 +8,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Pulso · Comunidad de Discord",
+  title: "Tuiter · Comunidad de Discord",
   description:
     "Microblogging en tiempo real para nuestra comunidad de amigos en Discord.",
 };
