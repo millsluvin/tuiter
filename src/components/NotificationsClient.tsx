@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AtSign,
   Bell,
   CheckCheck,
   Eye,
@@ -12,6 +13,7 @@ import {
   Quote,
   Repeat2,
   UserPlus,
+  VenetianMask,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { formatRelativeTime, getProfileDisplayName } from "@/lib/utils";
@@ -62,6 +64,14 @@ const NOTIFICATION_COPY: Record<
     text: "dejó una firma en tu muro",
     iconBg: "bg-purple-500/15 text-purple-300",
   },
+  mention: {
+    text: "te mencionó con @ en una publicación",
+    iconBg: "bg-[#1d9bf0]/15 text-[#1d9bf0]",
+  },
+  anon_question: {
+    text: "te envió una pregunta o recado anónimo",
+    iconBg: "bg-purple-500/15 text-purple-300",
+  },
 };
 
 function NotificationIcon({ type }: { type: NotificationType }) {
@@ -80,6 +90,10 @@ function NotificationIcon({ type }: { type: NotificationType }) {
       return <Eye className="h-4 w-4" />;
     case "wall_note":
       return <NotebookPen className="h-4 w-4" />;
+    case "mention":
+      return <AtSign className="h-4 w-4" />;
+    case "anon_question":
+      return <VenetianMask className="h-4 w-4" />;
   }
 }
 
@@ -181,12 +195,19 @@ export function NotificationsClient({
       return;
     }
 
-    if (notification.type === "wall_note") {
-      router.push(`/profile/${currentProfile.id}`);
+    if (notification.type === "anon_question") {
+      router.push(`/profile/${currentProfile.id}?tab=questions`);
       return;
     }
 
-    router.push(`/profile/${notification.actor_id}`);
+    if (notification.type === "wall_note") {
+      router.push(`/profile/${currentProfile.id}?tab=wall`);
+      return;
+    }
+
+    if (notification.actor_id) {
+      router.push(`/profile/${notification.actor_id}`);
+    }
   }
 
   const visibleNotifications =
@@ -268,7 +289,9 @@ export function NotificationsClient({
       ) : (
         <div>
           {visibleNotifications.map((item) => {
-            const actorName = getProfileDisplayName(item.actor);
+            const actorName = item.actor
+              ? getProfileDisplayName(item.actor)
+              : "Alguien anónimo";
             const meta = NOTIFICATION_COPY[item.type];
 
             return (
@@ -289,11 +312,17 @@ export function NotificationsClient({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Avatar
-                        src={item.actor.avatar_url}
-                        alt={actorName}
-                        size="sm"
-                      />
+                      {item.actor ? (
+                        <Avatar
+                          src={item.actor.avatar_url}
+                          alt={actorName}
+                          size="sm"
+                        />
+                      ) : (
+                        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-purple-600/20 text-purple-300 ring-1 ring-purple-500/40">
+                          <VenetianMask className="h-4 w-4" />
+                        </div>
+                      )}
                       <span className="text-xs text-[#71767b]">
                         {formatRelativeTime(item.created_at)}
                       </span>
@@ -307,10 +336,18 @@ export function NotificationsClient({
                   </div>
 
                   <p className="mt-1.5 text-sm text-[#e7e9ea]">
-                    <span className="font-bold text-white">{actorName}</span>{" "}
-                    <span className="text-[#71767b]">
-                      @{item.actor.username}
+                    <span
+                      className={`font-bold ${
+                        item.actor ? "text-white" : "text-purple-200"
+                      }`}
+                    >
+                      {actorName}
                     </span>{" "}
+                    {item.actor && (
+                      <span className="text-[#71767b]">
+                        @{item.actor.username}{" "}
+                      </span>
+                    )}
                     {meta.text}
                   </p>
 

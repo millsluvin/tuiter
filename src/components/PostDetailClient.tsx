@@ -53,6 +53,7 @@ import {
 } from "@/types/database";
 import { Avatar } from "@/components/Avatar";
 import { DiscordLoginButton } from "@/components/DiscordLoginButton";
+import { MentionText } from "@/components/MentionText";
 import { QuotePostModal } from "@/components/QuotePostModal";
 
 interface PostDetailClientProps {
@@ -801,7 +802,7 @@ export function PostDetailClient({
         ) : (
           post.content && (
             <p className="mt-4 whitespace-pre-wrap break-words text-[18px] leading-relaxed text-[#e7e9ea]">
-              {post.content}
+              <MentionText text={post.content} />
             </p>
           )
         )}
@@ -847,7 +848,7 @@ export function PostDetailClient({
             </div>
             {quoted.content && (
               <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-[#e7e9ea]">
-                {quoted.content}
+                <MentionText text={quoted.content} />
               </p>
             )}
           </Link>
@@ -1180,7 +1181,7 @@ export function PostDetailClient({
                     )}
 
                     <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-normal text-[#e7e9ea]">
-                      {reply.content}
+                      <MentionText text={reply.content} />
                     </p>
                   </div>
                 </div>

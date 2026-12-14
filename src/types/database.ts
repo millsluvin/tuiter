@@ -80,13 +80,44 @@ export interface ReplyWithAuthor {
   author: Profile;
 }
 
+export type WallNoteColor =
+  | "default"
+  | "yellow"
+  | "pink"
+  | "blue"
+  | "green"
+  | "purple"
+  | "orange";
+
 export interface WallNoteWithAuthor {
   id: string;
   profile_id: string;
   author_id: string;
   content: string;
+  bg_color: WallNoteColor;
   created_at: string;
   author: Profile;
+}
+
+export interface AnonymousQuestion {
+  id: string;
+  profile_id: string;
+  question: string;
+  answer: string | null;
+  is_published: boolean;
+  answered_at: string | null;
+  created_at: string;
+}
+
+export interface ProfileCardData {
+  profile_id: string;
+  favorite_song: string;
+  favorite_food: string;
+  favorite_media: string;
+  fun_fact: string;
+  likes_freeform: string;
+  images: string[];
+  updated_at: string;
 }
 
 export type NotificationType =
@@ -96,17 +127,19 @@ export type NotificationType =
   | "quote"
   | "follow"
   | "eyes"
-  | "wall_note";
+  | "wall_note"
+  | "mention"
+  | "anon_question";
 
 export interface NotificationWithActor {
   id: string;
   user_id: string;
-  actor_id: string;
+  actor_id: string | null;
   type: NotificationType;
   post_id: string | null;
   is_read: boolean;
   created_at: string;
-  actor: Profile;
+  actor: Profile | null;
   post_snippet: string | null;
 }
 
@@ -168,10 +201,32 @@ export const WALL_NOTE_SELECT_FIELDS = `
   profile_id,
   author_id,
   content,
+  bg_color,
   created_at,
   author:profiles!author_id (
     ${PROFILE_SELECT_FIELDS}
   )
+`;
+
+export const ANON_QUESTION_SELECT_FIELDS = `
+  id,
+  profile_id,
+  question,
+  answer,
+  is_published,
+  answered_at,
+  created_at
+`;
+
+export const PROFILE_CARD_SELECT_FIELDS = `
+  profile_id,
+  favorite_song,
+  favorite_food,
+  favorite_media,
+  fun_fact,
+  likes_freeform,
+  images,
+  updated_at
 `;
 
 export const NOTIFICATION_SELECT_FIELDS = `
@@ -255,14 +310,36 @@ export interface RawWallNoteRow {
   profile_id: string;
   author_id: string;
   content: string;
+  bg_color?: string | null;
   created_at: string;
   author: RawProfileInput | RawProfileInput[] | null;
+}
+
+export interface RawAnonQuestionRow {
+  id: string;
+  profile_id: string;
+  question: string;
+  answer: string | null;
+  is_published: boolean;
+  answered_at: string | null;
+  created_at: string;
+}
+
+export interface RawProfileCardRow {
+  profile_id: string;
+  favorite_song?: string | null;
+  favorite_food?: string | null;
+  favorite_media?: string | null;
+  fun_fact?: string | null;
+  likes_freeform?: string | null;
+  images?: unknown;
+  updated_at?: string | null;
 }
 
 export interface RawNotificationRow {
   id: string;
   user_id: string;
-  actor_id: string;
+  actor_id: string | null;
   type: NotificationType;
   post_id: string | null;
   is_read: boolean;
@@ -397,14 +474,66 @@ export function normalizeReplyRow(row: RawReplyRow): ReplyWithAuthor {
   };
 }
 
+const VALID_WALL_COLORS: Set<WallNoteColor> = new Set([
+  "default",
+  "yellow",
+  "pink",
+  "blue",
+  "green",
+  "purple",
+  "orange",
+]);
+
+function normalizeWallColor(value: string | null | undefined): WallNoteColor {
+  if (value && VALID_WALL_COLORS.has(value as WallNoteColor)) {
+    return value as WallNoteColor;
+  }
+  return "default";
+}
+
 export function normalizeWallNoteRow(row: RawWallNoteRow): WallNoteWithAuthor {
   return {
     id: row.id,
     profile_id: row.profile_id,
     author_id: row.author_id,
     content: row.content,
+    bg_color: normalizeWallColor(row.bg_color),
     created_at: row.created_at,
     author: normalizeProfile(row.author, row.author_id),
+  };
+}
+
+export function normalizeAnonQuestionRow(
+  row: RawAnonQuestionRow
+): AnonymousQuestion {
+  return {
+    id: row.id,
+    profile_id: row.profile_id,
+    question: row.question,
+    answer: row.answer ?? null,
+    is_published: Boolean(row.is_published),
+    answered_at: row.answered_at ?? null,
+    created_at: row.created_at,
+  };
+}
+
+export function normalizeProfileCardRow(
+  row: RawProfileCardRow
+): ProfileCardData {
+  const imagesRaw = Array.isArray(row.images) ? row.images : [];
+  const images = imagesRaw
+    .filter((img): img is string => typeof img === "string" && img.length > 0)
+    .slice(0, 3);
+
+  return {
+    profile_id: row.profile_id,
+    favorite_song: asString(row.favorite_song, ""),
+    favorite_food: asString(row.favorite_food, ""),
+    favorite_media: asString(row.favorite_media, ""),
+    fun_fact: asString(row.fun_fact, ""),
+    likes_freeform: asString(row.likes_freeform, ""),
+    images,
+    updated_at: asString(row.updated_at, new Date().toISOString()),
   };
 }
 
@@ -423,15 +552,20 @@ export function normalizeNotificationRow(
     postSnippet = "[Imagen]";
   }
 
+  const actorObj = Array.isArray(row.actor) ? row.actor[0] : row.actor;
+  const hasActor = Boolean(row.actor_id) && Boolean(actorObj);
+
   return {
     id: row.id,
     user_id: row.user_id,
-    actor_id: row.actor_id,
+    actor_id: row.actor_id ?? null,
     type: row.type,
     post_id: row.post_id ?? null,
     is_read: Boolean(row.is_read),
     created_at: row.created_at,
-    actor: normalizeProfile(row.actor, row.actor_id),
+    actor: hasActor
+      ? normalizeProfile(actorObj, row.actor_id ?? "")
+      : null,
     post_snippet: postSnippet,
   };
 }

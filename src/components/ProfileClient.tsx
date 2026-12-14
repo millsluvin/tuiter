@@ -6,11 +6,17 @@ import {
   ArrowLeft,
   Calendar,
   Check,
+  HelpCircle,
+  IdCard,
   Loader2,
   Lock,
+  MessageSquareHeart,
   NotebookPen,
+  Palette,
   Pencil,
+  Send,
   Trash2,
+  VenetianMask,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -25,32 +31,47 @@ import {
 } from "@/lib/post-actions";
 import { usePostInteractions } from "@/lib/use-post-interactions";
 import {
+  MAX_ANON_QUESTION_LENGTH,
   MAX_BIO_LENGTH,
   MAX_MOOD_TEXT_LENGTH,
+  MAX_POST_LENGTH,
   MAX_WALL_NOTE_LENGTH,
   MOOD_PRESETS,
+  WALL_NOTE_COLORS,
   formatJoinMonth,
   formatRelativeTime,
   getProfileDisplayName,
+  getWallNoteColorClasses,
 } from "@/lib/utils";
 import {
+  ANON_QUESTION_SELECT_FIELDS,
+  PROFILE_CARD_SELECT_FIELDS,
   WALL_NOTE_SELECT_FIELDS,
+  normalizeAnonQuestionRow,
+  normalizeProfileCardRow,
   normalizeWallNoteRow,
+  type AnonymousQuestion,
   type LikeRecord,
   type PostWithMeta,
   type Profile,
+  type ProfileCardData,
+  type RawAnonQuestionRow,
+  type RawProfileCardRow,
   type RawWallNoteRow,
   type RetweetRecord,
   type SalseoRecord,
+  type WallNoteColor,
   type WallNoteWithAuthor,
 } from "@/types/database";
 import { Avatar } from "@/components/Avatar";
 import { DiscordLoginButton } from "@/components/DiscordLoginButton";
 import { FollowButton } from "@/components/FollowButton";
+import { MentionText } from "@/components/MentionText";
 import { PostCard } from "@/components/PostCard";
+import { ProfileCardModal } from "@/components/ProfileCardModal";
 import { QuotePostModal } from "@/components/QuotePostModal";
 
-type ProfileTab = "posts" | "retweets" | "wall" | "bookmarks";
+export type ProfileTab = "posts" | "retweets" | "wall" | "questions" | "bookmarks";
 
 interface ProfileClientProps {
   profile: Profile;
@@ -58,6 +79,9 @@ interface ProfileClientProps {
   initialRetweetedPosts: PostWithMeta[];
   initialBookmarkedPosts: PostWithMeta[];
   initialWallNotes: WallNoteWithAuthor[];
+  initialAnonQuestions: AnonymousQuestion[];
+  initialProfileCard: ProfileCardData | null;
+  initialTab?: ProfileTab;
   followerProfiles: Profile[];
   followingProfiles: Profile[];
   isFollowingInitial: boolean;
@@ -70,6 +94,9 @@ export function ProfileClient({
   initialRetweetedPosts,
   initialBookmarkedPosts,
   initialWallNotes,
+  initialAnonQuestions,
+  initialProfileCard,
+  initialTab = "posts",
   followerProfiles,
   followingProfiles,
   isFollowingInitial,
@@ -85,8 +112,19 @@ export function ProfileClient({
   );
   const [wallNotes, setWallNotes] =
     useState<WallNoteWithAuthor[]>(initialWallNotes);
+  const [anonQuestions, setAnonQuestions] =
+    useState<AnonymousQuestion[]>(initialAnonQuestions);
+  const [profileCard, setProfileCard] = useState<ProfileCardData | null>(
+    initialProfileCard
+  );
+  const [cardModalOpen, setCardModalOpen] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<ProfileTab>("posts");
+  const currentUserId = currentProfile?.id ?? null;
+  const isOwnProfile = currentUserId === profile.id;
+
+  const [activeTab, setActiveTab] = useState<ProfileTab>(
+    initialTab === "bookmarks" && !isOwnProfile ? "posts" : initialTab
+  );
   const [editingProfile, setEditingProfile] = useState(false);
   const [bioDraft, setBioDraft] = useState(initialProfile.bio ?? "");
   const [moodEmojiDraft, setMoodEmojiDraft] = useState(
@@ -103,13 +141,20 @@ export function ProfileClient({
   >(null);
 
   const [wallNoteText, setWallNoteText] = useState("");
+  const [wallNoteColor, setWallNoteColor] = useState<WallNoteColor>("default");
   const [submittingWallNote, setSubmittingWallNote] = useState(false);
+
+  const [questionDraft, setQuestionDraft] = useState("");
+  const [submittingQuestion, setSubmittingQuestion] = useState(false);
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [answeringId, setAnsweringId] = useState<string | null>(null);
+  const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(
+    null
+  );
 
   const [quotingPost, setQuotingPost] = useState<PostWithMeta | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const currentUserId = currentProfile?.id ?? null;
-  const isOwnProfile = currentUserId === profile.id;
   const displayName = getProfileDisplayName(profile);
 
   const totalLikesReceived = posts.reduce(
@@ -126,14 +171,23 @@ export function ProfileClient({
     setRetweetedPosts(initialRetweetedPosts);
     setBookmarkedPosts(initialBookmarkedPosts);
     setWallNotes(initialWallNotes);
+    setAnonQuestions(initialAnonQuestions);
+    setProfileCard(initialProfileCard);
     setFollowersCount(followerProfiles.length);
+    setActiveTab(
+      initialTab === "bookmarks" && !isOwnProfile ? "posts" : initialTab
+    );
   }, [
     followerProfiles.length,
+    initialAnonQuestions,
     initialBookmarkedPosts,
     initialPosts,
     initialProfile,
+    initialProfileCard,
     initialRetweetedPosts,
+    initialTab,
     initialWallNotes,
+    isOwnProfile,
   ]);
 
   useEffect(() => {
@@ -389,6 +443,95 @@ export function ProfileClient({
           setWallNotes((prev) => prev.filter((n) => n.id !== deletedId));
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "profile_anonymous_questions",
+          filter: `profile_id=eq.${profile.id}`,
+        },
+        async (payload) => {
+          const insertedId = (payload.new as { id?: string }).id;
+          if (!insertedId) return;
+          const { data } = await supabase
+            .from("profile_anonymous_questions")
+            .select(ANON_QUESTION_SELECT_FIELDS)
+            .eq("id", insertedId)
+            .maybeSingle();
+          if (!data) return;
+          const item = normalizeAnonQuestionRow(
+            data as unknown as RawAnonQuestionRow
+          );
+          setAnonQuestions((prev) => {
+            if (prev.some((q) => q.id === item.id)) return prev;
+            return [item, ...prev];
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profile_anonymous_questions",
+          filter: `profile_id=eq.${profile.id}`,
+        },
+        async (payload) => {
+          const updatedId = (payload.new as { id?: string }).id;
+          if (!updatedId) return;
+          const { data } = await supabase
+            .from("profile_anonymous_questions")
+            .select(ANON_QUESTION_SELECT_FIELDS)
+            .eq("id", updatedId)
+            .maybeSingle();
+          if (!data) return;
+          const item = normalizeAnonQuestionRow(
+            data as unknown as RawAnonQuestionRow
+          );
+          setAnonQuestions((prev) => {
+            const exists = prev.some((q) => q.id === item.id);
+            return exists
+              ? prev.map((q) => (q.id === item.id ? item : q))
+              : [item, ...prev];
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "profile_anonymous_questions",
+          filter: `profile_id=eq.${profile.id}`,
+        },
+        (payload) => {
+          const deletedId = (payload.old as { id?: string }).id;
+          if (!deletedId) return;
+          setAnonQuestions((prev) => prev.filter((q) => q.id !== deletedId));
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "profile_cards",
+          filter: `profile_id=eq.${profile.id}`,
+        },
+        async () => {
+          const { data } = await supabase
+            .from("profile_cards")
+            .select(PROFILE_CARD_SELECT_FIELDS)
+            .eq("profile_id", profile.id)
+            .maybeSingle();
+          if (data) {
+            setProfileCard(
+              normalizeProfileCardRow(data as unknown as RawProfileCardRow)
+            );
+          }
+        }
+      )
       .subscribe();
 
     return () => {
@@ -498,6 +641,7 @@ export function ProfileClient({
         profile_id: profile.id,
         author_id: currentProfile.id,
         content: wallNoteText.trim(),
+        bg_color: wallNoteColor,
       })
       .select(WALL_NOTE_SELECT_FIELDS)
       .single();
@@ -515,7 +659,130 @@ export function ProfileClient({
       return [created, ...prev];
     });
     setWallNoteText("");
+    setWallNoteColor("default");
   }
+
+  async function handleSubmitAnonQuestion(event: React.FormEvent) {
+    event.preventDefault();
+    if (!currentProfile || !questionDraft.trim() || submittingQuestion) return;
+
+    setSubmittingQuestion(true);
+    setFeedback(null);
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("profile_anonymous_questions")
+      .insert({
+        profile_id: profile.id,
+        sender_id: currentProfile.id,
+        question: questionDraft.trim(),
+      });
+
+    setSubmittingQuestion(false);
+
+    if (error) {
+      setFeedback("No se pudo enviar tu pregunta anónima.");
+      return;
+    }
+
+    setQuestionDraft("");
+    setFeedback("Tu pregunta anónima se ha enviado en privado.");
+  }
+
+  async function handlePublishAnswer(questionId: string) {
+    if (!isOwnProfile || answeringId) return;
+    const answerText = (answerDrafts[questionId] ?? "").trim();
+    if (!answerText || answerText.length > MAX_POST_LENGTH) return;
+
+    setAnsweringId(questionId);
+    setFeedback(null);
+
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("profile_anonymous_questions")
+      .update({
+        answer: answerText,
+        is_published: true,
+        answered_at: new Date().toISOString(),
+      })
+      .eq("id", questionId)
+      .eq("profile_id", profile.id)
+      .select(ANON_QUESTION_SELECT_FIELDS)
+      .single();
+
+    setAnsweringId(null);
+
+    if (error || !data) {
+      setFeedback("No se pudo publicar la respuesta en el muro.");
+      return;
+    }
+
+    const updated = normalizeAnonQuestionRow(
+      data as unknown as RawAnonQuestionRow
+    );
+    setAnonQuestions((prev) =>
+      prev.map((q) => (q.id === updated.id ? updated : q))
+    );
+    setAnswerDrafts((prev) => {
+      const next = { ...prev };
+      delete next[questionId];
+      return next;
+    });
+    setFeedback("Respuesta publicada en tu muro.");
+  }
+
+  async function handleDeleteAnonQuestion(questionId: string) {
+    if (!isOwnProfile || deletingQuestionId) return;
+    setDeletingQuestionId(questionId);
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("profile_anonymous_questions")
+      .delete()
+      .eq("id", questionId)
+      .eq("profile_id", profile.id);
+
+    setDeletingQuestionId(null);
+
+    if (error) {
+      setFeedback("No se pudo eliminar la pregunta.");
+      return;
+    }
+
+    setAnonQuestions((prev) => prev.filter((q) => q.id !== questionId));
+  }
+
+  const pendingQuestions = useMemo(
+    () => anonQuestions.filter((q) => !q.is_published),
+    [anonQuestions]
+  );
+
+  const publishedQuestions = useMemo(
+    () => anonQuestions.filter((q) => q.is_published),
+    [anonQuestions]
+  );
+
+  const wallTimeline = useMemo(() => {
+    const items: Array<
+      | { kind: "note"; sortDate: string; note: WallNoteWithAuthor }
+      | { kind: "qa"; sortDate: string; qa: AnonymousQuestion }
+    > = [
+      ...wallNotes.map((note) => ({
+        kind: "note" as const,
+        sortDate: note.created_at,
+        note,
+      })),
+      ...publishedQuestions.map((qa) => ({
+        kind: "qa" as const,
+        sortDate: qa.answered_at ?? qa.created_at,
+        qa,
+      })),
+    ];
+
+    return items.sort(
+      (a, b) => new Date(b.sortDate).getTime() - new Date(a.sortDate).getTime()
+    );
+  }, [publishedQuestions, wallNotes]);
 
   async function handleDeleteWallNote(noteId: string) {
     if (!currentUserId) return;
@@ -574,26 +841,54 @@ export function ProfileClient({
 
             {isOwnProfile ? (
               !editingProfile && (
-                <button
-                  type="button"
-                  onClick={() => setEditingProfile(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#16181c]"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>Editar perfil y estado</span>
-                </button>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCardModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3.5 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
+                  >
+                    <IdCard className="h-3.5 w-3.5 text-[#1d9bf0]" />
+                    <span>Tarjeta de perfil</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingProfile(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#16181c]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Editar perfil y estado</span>
+                  </button>
+                </div>
               )
             ) : (
-              <FollowButton
-                targetUserId={profile.id}
-                currentUserId={currentUserId}
-                initialFollowing={isFollowingInitial}
-                onChange={(nextFollowing) => {
-                  setFollowersCount((prev) =>
-                    nextFollowing ? prev + 1 : Math.max(0, prev - 1)
-                  );
-                }}
-              />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCardModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
+                >
+                  <IdCard className="h-3.5 w-3.5 text-[#1d9bf0]" />
+                  <span>Tarjeta de perfil</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("questions")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-purple-500/40 bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-200 transition hover:bg-purple-500/20"
+                >
+                  <HelpCircle className="h-3.5 w-3.5 text-purple-300" />
+                  <span>Pregunta anónima</span>
+                </button>
+                <FollowButton
+                  targetUserId={profile.id}
+                  currentUserId={currentUserId}
+                  initialFollowing={isFollowingInitial}
+                  onChange={(nextFollowing) => {
+                    setFollowersCount((prev) =>
+                      nextFollowing ? prev + 1 : Math.max(0, prev - 1)
+                    );
+                  }}
+                />
+              </div>
             )}
           </div>
 
@@ -779,47 +1074,63 @@ export function ProfileClient({
       )}
 
       {/* Pestañas del perfil */}
-      <div
-        className={`grid border-b border-[#2f3336] text-xs font-semibold sm:text-sm ${
-          isOwnProfile ? "grid-cols-4" : "grid-cols-3"
-        }`}
-      >
+      <div className="flex overflow-x-auto border-b border-[#2f3336] text-xs font-semibold sm:text-sm">
         <button
           type="button"
           onClick={() => setActiveTab("posts")}
-          className={`relative py-3 text-center transition hover:bg-white/[0.03] ${
+          className={`relative min-w-[76px] flex-1 whitespace-nowrap px-3 py-3 text-center transition hover:bg-white/[0.03] ${
             activeTab === "posts" ? "text-white" : "text-[#71767b]"
           }`}
         >
           Posts
           {activeTab === "posts" && (
-            <span className="absolute bottom-0 left-1/2 h-1 w-12 -translate-x-1/2 rounded-full bg-[#1d9bf0]" />
+            <span className="absolute bottom-0 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-[#1d9bf0]" />
           )}
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("retweets")}
-          className={`relative py-3 text-center transition hover:bg-white/[0.03] ${
+          className={`relative min-w-[92px] flex-1 whitespace-nowrap px-3 py-3 text-center transition hover:bg-white/[0.03] ${
             activeTab === "retweets" ? "text-white" : "text-[#71767b]"
           }`}
         >
           Retuits ({retweetedPosts.length})
           {activeTab === "retweets" && (
-            <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[#1d9bf0]" />
+            <span className="absolute bottom-0 left-1/2 h-1 w-12 -translate-x-1/2 rounded-full bg-[#1d9bf0]" />
           )}
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("wall")}
-          className={`relative py-3 text-center transition hover:bg-white/[0.03] ${
+          className={`relative min-w-[88px] flex-1 whitespace-nowrap px-3 py-3 text-center transition hover:bg-white/[0.03] ${
             activeTab === "wall" ? "text-white" : "text-[#71767b]"
           }`}
         >
-          Muro ({wallNotes.length})
+          Muro ({wallNotes.length + publishedQuestions.length})
           {activeTab === "wall" && (
-            <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[#1d9bf0]" />
+            <span className="absolute bottom-0 left-1/2 h-1 w-12 -translate-x-1/2 rounded-full bg-[#1d9bf0]" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("questions")}
+          className={`relative inline-flex min-w-[104px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-3 py-3 text-center transition hover:bg-white/[0.03] ${
+            activeTab === "questions" ? "text-purple-200" : "text-[#71767b]"
+          }`}
+        >
+          <span>Preguntas</span>
+          {isOwnProfile && pendingQuestions.length > 0 ? (
+            <span className="rounded-full bg-purple-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              {pendingQuestions.length}
+            </span>
+          ) : (
+            <span>({publishedQuestions.length})</span>
+          )}
+          {activeTab === "questions" && (
+            <span className="absolute bottom-0 left-1/2 h-1 w-12 -translate-x-1/2 rounded-full bg-purple-500" />
           )}
         </button>
 
@@ -827,14 +1138,14 @@ export function ProfileClient({
           <button
             type="button"
             onClick={() => setActiveTab("bookmarks")}
-            className={`relative inline-flex items-center justify-center gap-1 py-3 text-center transition hover:bg-white/[0.03] ${
+            className={`relative inline-flex min-w-[104px] flex-1 items-center justify-center gap-1 whitespace-nowrap px-3 py-3 text-center transition hover:bg-white/[0.03] ${
               activeTab === "bookmarks" ? "text-white" : "text-[#71767b]"
             }`}
           >
             <Lock className="h-3 w-3 text-[#71767b]" />
             <span>Guardados</span>
             {activeTab === "bookmarks" && (
-              <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[#1d9bf0]" />
+              <span className="absolute bottom-0 left-1/2 h-1 w-12 -translate-x-1/2 rounded-full bg-[#1d9bf0]" />
             )}
           </button>
         )}
@@ -921,32 +1232,67 @@ export function ProfileClient({
                   size="md"
                 />
                 <div className="min-w-0 flex-1">
-                  <textarea
-                    value={wallNoteText}
-                    onChange={(e) => setWallNoteText(e.target.value)}
-                    maxLength={MAX_WALL_NOTE_LENGTH}
-                    rows={2}
-                    placeholder={`Deja una firma o nota pública en el muro de ${displayName}...`}
-                    className="w-full resize-none bg-transparent text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:outline-none"
-                  />
-                  <div className="mt-2 flex items-center justify-between">
-                    <span className="text-xs text-[#71767b] tabular-nums">
-                      {MAX_WALL_NOTE_LENGTH - wallNoteText.length} restantes
-                    </span>
-                    <button
-                      type="submit"
-                      disabled={
-                        submittingWallNote ||
-                        wallNoteText.trim().length === 0 ||
-                        wallNoteText.length > MAX_WALL_NOTE_LENGTH
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#1d9bf0] px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#1a8cd8] disabled:opacity-50"
-                    >
-                      {submittingWallNote && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      )}
-                      <span>Firmar muro</span>
-                    </button>
+                  <div
+                    className={`rounded-2xl border p-3 transition-colors ${getWallNoteColorClasses(
+                      wallNoteColor
+                    )}`}
+                  >
+                    <textarea
+                      value={wallNoteText}
+                      onChange={(e) => setWallNoteText(e.target.value)}
+                      maxLength={MAX_WALL_NOTE_LENGTH}
+                      rows={2}
+                      placeholder={`Deja un post-it o firma pública en el muro de ${displayName}...`}
+                      className="w-full resize-none bg-transparent text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        title="Color de la nota"
+                        className="mr-1 inline-flex items-center gap-1 text-[11px] text-[#71767b]"
+                      >
+                        <Palette className="h-3.5 w-3.5" />
+                        Color:
+                      </span>
+                      {WALL_NOTE_COLORS.map((colorOption) => (
+                        <button
+                          key={colorOption.key}
+                          type="button"
+                          onClick={() => setWallNoteColor(colorOption.key)}
+                          title={colorOption.label}
+                          aria-label={`Color ${colorOption.label}`}
+                          className={`h-5 w-5 rounded-full border transition ${
+                            colorOption.swatchClass
+                          } ${
+                            wallNoteColor === colorOption.key
+                              ? "scale-110 ring-2 ring-white ring-offset-2 ring-offset-black"
+                              : "opacity-75 hover:opacity-100"
+                          }`}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-[#71767b] tabular-nums">
+                        {MAX_WALL_NOTE_LENGTH - wallNoteText.length} restantes
+                      </span>
+                      <button
+                        type="submit"
+                        disabled={
+                          submittingWallNote ||
+                          wallNoteText.trim().length === 0 ||
+                          wallNoteText.length > MAX_WALL_NOTE_LENGTH
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#1d9bf0] px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#1a8cd8] disabled:opacity-50"
+                      >
+                        {submittingWallNote && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        )}
+                        <span>Firmar muro</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -960,19 +1306,75 @@ export function ProfileClient({
             </div>
           )}
 
-          {wallNotes.length === 0 ? (
+          {wallTimeline.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
               <NotebookPen className="mb-2 h-6 w-6 text-[#1d9bf0]" />
               <p className="text-sm font-semibold text-white">
                 El muro de firmas está vacío
               </p>
               <p className="mt-1 text-xs text-[#71767b]">
-                Sé el primero en dejarle un recuerdo o mensaje a {displayName}.
+                Sé el primero en dejarle un post-it de recuerdo a {displayName}.
               </p>
             </div>
           ) : (
-            <div>
-              {wallNotes.map((note) => {
+            <div className="space-y-3 p-4">
+              {wallTimeline.map((item) => {
+                if (item.kind === "qa") {
+                  const qa = item.qa;
+                  return (
+                    <div
+                      key={`qa-wall-${qa.id}`}
+                      className="rounded-2xl border border-purple-500/30 bg-purple-500/10 p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-200">
+                          <VenetianMask className="h-3.5 w-3.5 text-purple-300" />
+                          Pregunta anónima respondida
+                          <span className="font-normal text-[#71767b]">
+                            · {formatRelativeTime(qa.answered_at ?? qa.created_at)}
+                          </span>
+                        </span>
+                        {isOwnProfile && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAnonQuestion(qa.id)}
+                            aria-label="Borrar respuesta del muro"
+                            className="rounded-full p-1 text-[#71767b] transition hover:bg-rose-500/10 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <p className="mt-2 rounded-xl border border-purple-500/20 bg-black/30 px-3 py-2 text-xs italic text-purple-100/90">
+                        “{qa.question}”
+                      </p>
+
+                      {qa.answer && (
+                        <div className="mt-2.5 flex items-start gap-2.5">
+                          <Avatar
+                            src={profile.avatar_url}
+                            alt={displayName}
+                            size="sm"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-white">
+                              {displayName}{" "}
+                              <span className="font-normal text-[#71767b]">
+                                @{profile.username}
+                              </span>
+                            </p>
+                            <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-[#e7e9ea]">
+                              <MentionText text={qa.answer} />
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                const note = item.note;
                 const noteAuthorName = getProfileDisplayName(note.author);
                 const canDeleteNote =
                   currentUserId === note.author_id ||
@@ -981,7 +1383,9 @@ export function ProfileClient({
                 return (
                   <div
                     key={note.id}
-                    className="border-b border-[#2f3336] px-4 py-3.5"
+                    className={`rounded-2xl border p-3.5 transition ${getWallNoteColorClasses(
+                      note.bg_color
+                    )}`}
                   >
                     <div className="flex gap-3">
                       <Link
@@ -1023,13 +1427,246 @@ export function ProfileClient({
                           )}
                         </div>
                         <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#e7e9ea]">
-                          {note.content}
+                          <MentionText text={note.content} />
                         </p>
                       </div>
                     </div>
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "questions" && (
+        <div>
+          {!isOwnProfile ? (
+            <>
+              {currentProfile ? (
+                <form
+                  onSubmit={handleSubmitAnonQuestion}
+                  className="border-b border-[#2f3336] bg-purple-500/[0.04] px-4 py-4"
+                >
+                  <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-purple-200">
+                    <VenetianMask className="h-4 w-4 text-purple-300" />
+                    <span>
+                      Envía una pregunta o recado anónimo a {displayName}
+                    </span>
+                  </div>
+                  <p className="mb-3 text-xs text-[#71767b]">
+                    Tu nombre y foto nunca se mostrarán. Si {displayName} decide
+                    responderla, se publicará en su muro.
+                  </p>
+                  <textarea
+                    value={questionDraft}
+                    onChange={(e) => setQuestionDraft(e.target.value)}
+                    maxLength={MAX_ANON_QUESTION_LENGTH}
+                    rows={3}
+                    placeholder={`Pregúntale lo que quieras a ${displayName}...`}
+                    className="w-full resize-none rounded-2xl border border-[#2f3336] bg-[#16181c] p-3 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-purple-500 focus:outline-none"
+                  />
+                  <div className="mt-2.5 flex items-center justify-between">
+                    <span className="text-xs text-[#71767b] tabular-nums">
+                      {MAX_ANON_QUESTION_LENGTH - questionDraft.length} restantes
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={
+                        submittingQuestion ||
+                        questionDraft.trim().length === 0 ||
+                        questionDraft.length > MAX_ANON_QUESTION_LENGTH
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-4 py-1.5 text-xs font-bold text-white transition hover:bg-purple-500 disabled:opacity-50"
+                    >
+                      {submittingQuestion ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5" />
+                      )}
+                      <span>Enviar en anónimo</span>
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex items-center justify-between gap-3 border-b border-[#2f3336] bg-[#16181c]/40 px-4 py-4">
+                  <p className="text-xs text-[#71767b]">
+                    Inicia sesión con Discord para enviar una pregunta anónima.
+                  </p>
+                  <DiscordLoginButton compact />
+                </div>
+              )}
+
+              {publishedQuestions.length === 0 ? (
+                <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+                  <MessageSquareHeart className="mb-2 h-6 w-6 text-purple-300" />
+                  <p className="text-sm font-semibold text-white">
+                    Aún no hay preguntas publicadas
+                  </p>
+                  <p className="mt-1 text-xs text-[#71767b]">
+                    Envíale la primera pregunta anónima arriba.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3 p-4">
+                  {publishedQuestions.map((qa) => (
+                    <div
+                      key={qa.id}
+                      className="rounded-2xl border border-purple-500/30 bg-purple-500/10 p-4"
+                    >
+                      <p className="flex items-center gap-1.5 text-xs font-semibold text-purple-200">
+                        <VenetianMask className="h-3.5 w-3.5 text-purple-300" />
+                        Pregunta anónima ·{" "}
+                        {formatRelativeTime(qa.answered_at ?? qa.created_at)}
+                      </p>
+                      <p className="mt-1.5 text-sm font-medium text-white">
+                        “{qa.question}”
+                      </p>
+                      {qa.answer && (
+                        <p className="mt-2 whitespace-pre-wrap break-words border-t border-purple-500/20 pt-2 text-sm text-[#e7e9ea]">
+                          <MentionText text={qa.answer} />
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="divide-y divide-[#2f3336]">
+              {/* Bandeja privada del dueño */}
+              <div className="p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                    <Lock className="h-4 w-4 text-purple-300" />
+                    Bandeja privada ({pendingQuestions.length} pendientes)
+                  </h3>
+                  <span className="text-[11px] text-[#71767b]">
+                    Solo tú ves las sin responder
+                  </span>
+                </div>
+
+                {pendingQuestions.length === 0 ? (
+                  <p className="rounded-2xl border border-[#2f3336] bg-[#16181c]/40 px-4 py-6 text-center text-xs text-[#71767b]">
+                    No tienes preguntas anónimas pendientes por ahora.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingQuestions.map((qa) => {
+                      const draft = answerDrafts[qa.id] ?? "";
+                      const isAnswering = answeringId === qa.id;
+                      const isDeleting = deletingQuestionId === qa.id;
+
+                      return (
+                        <div
+                          key={qa.id}
+                          className="rounded-2xl border border-purple-500/30 bg-[#16181c] p-3.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="flex items-center gap-1.5 text-xs font-semibold text-purple-300">
+                              <VenetianMask className="h-3.5 w-3.5" />
+                              Anónimo · {formatRelativeTime(qa.created_at)}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAnonQuestion(qa.id)}
+                              disabled={isDeleting || isAnswering}
+                              className="text-xs font-semibold text-[#71767b] hover:text-rose-400"
+                            >
+                              {isDeleting ? "Descartando..." : "Descartar"}
+                            </button>
+                          </div>
+
+                          <p className="mt-1.5 text-sm font-medium text-white">
+                            “{qa.question}”
+                          </p>
+
+                          <textarea
+                            value={draft}
+                            onChange={(e) =>
+                              setAnswerDrafts((prev) => ({
+                                ...prev,
+                                [qa.id]: e.target.value,
+                              }))
+                            }
+                            maxLength={MAX_POST_LENGTH}
+                            rows={2}
+                            placeholder="Escribe tu respuesta para publicarla en tu muro..."
+                            className="mt-2.5 w-full resize-none rounded-xl border border-[#2f3336] bg-black/40 p-2.5 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:border-purple-500 focus:outline-none"
+                          />
+
+                          <div className="mt-2 flex items-center justify-between">
+                            <span className="text-[11px] text-[#71767b] tabular-nums">
+                              {MAX_POST_LENGTH - draft.length} restantes
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handlePublishAnswer(qa.id)}
+                              disabled={
+                                isAnswering ||
+                                draft.trim().length === 0 ||
+                                draft.length > MAX_POST_LENGTH
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-purple-500 disabled:opacity-50"
+                            >
+                              {isAnswering && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              )}
+                              <span>Responder y publicar en el muro</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Publicadas */}
+              <div className="p-4">
+                <h3 className="mb-3 text-sm font-bold text-white">
+                  Publicadas en tu muro ({publishedQuestions.length})
+                </h3>
+
+                {publishedQuestions.length === 0 ? (
+                  <p className="text-xs text-[#71767b]">
+                    Cuando respondas una pregunta aparecerá aquí y en la pestaña
+                    Muro.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {publishedQuestions.map((qa) => (
+                      <div
+                        key={qa.id}
+                        className="rounded-2xl border border-purple-500/25 bg-purple-500/10 p-3.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-purple-200">
+                            Respondida{" "}
+                            {formatRelativeTime(qa.answered_at ?? qa.created_at)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAnonQuestion(qa.id)}
+                            aria-label="Borrar pregunta publicada"
+                            className="rounded-full p-1 text-[#71767b] hover:bg-rose-500/10 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <p className="mt-1 text-xs italic text-purple-100/90">
+                          “{qa.question}”
+                        </p>
+                        {qa.answer && (
+                          <p className="mt-2 whitespace-pre-wrap break-words text-sm text-[#e7e9ea]">
+                            <MentionText text={qa.answer} />
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -1132,6 +1769,19 @@ export function ProfileClient({
             </div>
           </div>
         </div>
+      )}
+
+      {cardModalOpen && (
+        <ProfileCardModal
+          profile={profile}
+          card={profileCard}
+          isOwner={isOwnProfile}
+          onClose={() => setCardModalOpen(false)}
+          onSaved={(updated) => {
+            setProfileCard(updated);
+            setFeedback("Tarjeta de perfil guardada.");
+          }}
+        />
       )}
 
       {quotingPost && currentProfile && (

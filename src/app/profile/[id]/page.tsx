@@ -4,32 +4,55 @@ import { attachQuotedPosts } from "@/lib/post-actions";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/utils";
 import {
+  ANON_QUESTION_SELECT_FIELDS,
   POST_SELECT_FIELDS,
+  PROFILE_CARD_SELECT_FIELDS,
   PROFILE_SELECT_FIELDS,
   WALL_NOTE_SELECT_FIELDS,
+  normalizeAnonQuestionRow,
   normalizePostRow,
   normalizeProfile,
+  normalizeProfileCardRow,
   normalizeWallNoteRow,
   type PostWithMeta,
+  type RawAnonQuestionRow,
   type RawPostRow,
+  type RawProfileCardRow,
   type RawWallNoteRow,
 } from "@/types/database";
 import { AppShell } from "@/components/AppShell";
-import { ProfileClient } from "@/components/ProfileClient";
+import { ProfileClient, type ProfileTab } from "@/components/ProfileClient";
 import { SetupRequired } from "@/components/SetupRequired";
 
 export const dynamic = "force-dynamic";
 
+const VALID_TABS: Set<ProfileTab> = new Set([
+  "posts",
+  "retweets",
+  "wall",
+  "questions",
+  "bookmarks",
+]);
+
 interface ProfilePageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }
 
-export default async function ProfilePage({ params }: ProfilePageProps) {
+export default async function ProfilePage({
+  params,
+  searchParams,
+}: ProfilePageProps) {
   if (!isSupabaseConfigured()) {
     return <SetupRequired />;
   }
 
-  const { id } = await params;
+  const [{ id }, resolvedSearch] = await Promise.all([params, searchParams]);
+  const requestedTab = resolvedSearch?.tab;
+  const initialTab: ProfileTab =
+    requestedTab && VALID_TABS.has(requestedTab as ProfileTab)
+      ? (requestedTab as ProfileTab)
+      : "posts";
   const [
     {
       currentProfile,
@@ -50,6 +73,8 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
     { data: rawPosts },
     { data: rawRetweetRefs },
     { data: rawWallNotes },
+    { data: rawAnonQuestions },
+    { data: rawProfileCard },
     { data: rawFollowers },
     { data: rawFollowing },
   ] = await Promise.all([
@@ -76,6 +101,17 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
       .eq("profile_id", id)
       .order("created_at", { ascending: false })
       .limit(50),
+    supabase
+      .from("profile_anonymous_questions")
+      .select(ANON_QUESTION_SELECT_FIELDS)
+      .eq("profile_id", id)
+      .order("created_at", { ascending: false })
+      .limit(60),
+    supabase
+      .from("profile_cards")
+      .select(PROFILE_CARD_SELECT_FIELDS)
+      .eq("profile_id", id)
+      .maybeSingle(),
     supabase
       .from("follows")
       .select(`follower:profiles!follower_id (${PROFILE_SELECT_FIELDS})`)
@@ -152,6 +188,14 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
     normalizeWallNoteRow(row as unknown as RawWallNoteRow)
   );
 
+  const initialAnonQuestions = (rawAnonQuestions ?? []).map((row) =>
+    normalizeAnonQuestionRow(row as unknown as RawAnonQuestionRow)
+  );
+
+  const initialProfileCard = rawProfileCard
+    ? normalizeProfileCardRow(rawProfileCard as unknown as RawProfileCardRow)
+    : null;
+
   const followerProfiles = (rawFollowers ?? [])
     .map((row) => normalizeProfile((row as { follower?: unknown }).follower as never))
     .filter((p) => p.id.length > 0);
@@ -177,6 +221,9 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
         initialRetweetedPosts={initialRetweetedPosts}
         initialBookmarkedPosts={initialBookmarkedPosts}
         initialWallNotes={initialWallNotes}
+        initialAnonQuestions={initialAnonQuestions}
+        initialProfileCard={initialProfileCard}
+        initialTab={initialTab}
         followerProfiles={followerProfiles}
         followingProfiles={followingProfiles}
         isFollowingInitial={isFollowingInitial}

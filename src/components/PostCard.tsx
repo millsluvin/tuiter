@@ -24,6 +24,7 @@ import {
 } from "@/lib/utils";
 import type { PostWithMeta } from "@/types/database";
 import { Avatar } from "@/components/Avatar";
+import { MentionText } from "@/components/MentionText";
 
 interface PostCardProps {
   post: PostWithMeta;
@@ -387,7 +388,7 @@ export function PostCard({
           ) : (
             post.content && (
               <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-normal text-[#e7e9ea]">
-                {post.content}
+                <MentionText text={post.content} />
               </p>
             )
           )}
@@ -439,7 +440,7 @@ export function PostCard({
 
               {quoted.content && (
                 <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-[#e7e9ea]">
-                  {quoted.content}
+                  <MentionText text={quoted.content} />
                 </p>
               )}
 

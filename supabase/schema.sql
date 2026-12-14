@@ -172,20 +172,92 @@ create table if not exists public.profile_wall_notes (
     char_length(trim(content)) > 0
     and char_length(content) <= 160
   ),
+  bg_color text not null default 'default',
   created_at timestamptz not null default now()
+);
+
+alter table public.profile_wall_notes
+  add column if not exists bg_color text not null default 'default';
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'profile_wall_notes_bg_color_check'
+      and conrelid = 'public.profile_wall_notes'::regclass
+  ) then
+    alter table public.profile_wall_notes
+      add constraint profile_wall_notes_bg_color_check check (
+        bg_color in ('default', 'yellow', 'pink', 'blue', 'green', 'purple', 'orange')
+      );
+  end if;
+end;
+$$;
+
+create table if not exists public.profile_anonymous_questions (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references public.profiles(id) on delete cascade,
+  sender_id uuid references public.profiles(id) on delete set null,
+  question text not null check (
+    char_length(trim(question)) > 0
+    and char_length(question) <= 240
+  ),
+  answer text check (
+    answer is null
+    or (char_length(trim(answer)) > 0 and char_length(answer) <= 280)
+  ),
+  is_published boolean not null default false,
+  answered_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.profile_cards (
+  profile_id uuid primary key references public.profiles(id) on delete cascade,
+  favorite_song text not null default '' check (char_length(favorite_song) <= 120),
+  favorite_food text not null default '' check (char_length(favorite_food) <= 120),
+  favorite_media text not null default '' check (char_length(favorite_media) <= 120),
+  fun_fact text not null default '' check (char_length(fun_fact) <= 200),
+  likes_freeform text not null default '' check (char_length(likes_freeform) <= 400),
+  images text[] not null default '{}' check (cardinality(images) <= 3),
+  updated_at timestamptz not null default now()
 );
 
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
-  actor_id uuid not null references public.profiles(id) on delete cascade,
-  type text not null check (
-    type in ('like', 'reply', 'retweet', 'quote', 'follow', 'eyes', 'wall_note')
-  ),
+  actor_id uuid references public.profiles(id) on delete cascade,
+  type text not null,
   post_id uuid references public.posts(id) on delete cascade,
   is_read boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+alter table public.notifications
+  alter column actor_id drop not null;
+
+do $$
+declare
+  c_name text;
+begin
+  for c_name in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.notifications'::regclass
+      and contype = 'c'
+      and (
+        conname = 'notifications_type_check'
+        or pg_get_constraintdef(oid) ilike '%type%'
+      )
+  loop
+    execute format('alter table public.notifications drop constraint if exists %I', c_name);
+  end loop;
+
+  alter table public.notifications
+    add constraint notifications_type_check check (
+      type in ('like', 'reply', 'retweet', 'quote', 'follow', 'eyes', 'wall_note', 'mention', 'anon_question')
+    );
+end;
+$$;
 
 -- 2. Índices para rendimiento
 -- ----------------------------------------------------------------------------
@@ -204,6 +276,7 @@ create index if not exists idx_bookmarks_user_id_created_at on public.bookmarks 
 create index if not exists idx_salseo_post_id on public.salseo_reactions (post_id);
 create index if not exists idx_salseo_user_id on public.salseo_reactions (user_id);
 create index if not exists idx_wall_notes_profile_id_created_at on public.profile_wall_notes (profile_id, created_at desc);
+create index if not exists idx_anon_questions_profile_created on public.profile_anonymous_questions (profile_id, created_at desc);
 create index if not exists idx_notifications_user_id_created_at on public.notifications (user_id, created_at desc);
 
 -- 3. Sincronización automática de usuario de Discord -> public.profiles
@@ -280,6 +353,8 @@ alter table public.follows enable row level security;
 alter table public.bookmarks enable row level security;
 alter table public.salseo_reactions enable row level security;
 alter table public.profile_wall_notes enable row level security;
+alter table public.profile_anonymous_questions enable row level security;
+alter table public.profile_cards enable row level security;
 alter table public.notifications enable row level security;
 
 -- Políticas de profiles
@@ -479,6 +554,64 @@ create policy "Autor o dueño del perfil borra notas del muro"
   to authenticated
   using (auth.uid() = author_id or auth.uid() = profile_id);
 
+-- Políticas de profile_anonymous_questions
+drop policy if exists "Preguntas anónimas publicadas o del dueño" on public.profile_anonymous_questions;
+create policy "Preguntas anónimas publicadas o del dueño"
+  on public.profile_anonymous_questions
+  for select
+  using (is_published = true or auth.uid() = profile_id);
+
+drop policy if exists "Usuarios autenticados envían preguntas anónimas" on public.profile_anonymous_questions;
+create policy "Usuarios autenticados envían preguntas anónimas"
+  on public.profile_anonymous_questions
+  for insert
+  to authenticated
+  with check (sender_id is null or auth.uid() = sender_id);
+
+drop policy if exists "Dueño del perfil responde o publica preguntas" on public.profile_anonymous_questions;
+create policy "Dueño del perfil responde o publica preguntas"
+  on public.profile_anonymous_questions
+  for update
+  to authenticated
+  using (auth.uid() = profile_id)
+  with check (auth.uid() = profile_id);
+
+drop policy if exists "Dueño del perfil borra preguntas anónimas" on public.profile_anonymous_questions;
+create policy "Dueño del perfil borra preguntas anónimas"
+  on public.profile_anonymous_questions
+  for delete
+  to authenticated
+  using (auth.uid() = profile_id);
+
+-- Políticas de profile_cards
+drop policy if exists "Tarjetas de perfil visibles para todos" on public.profile_cards;
+create policy "Tarjetas de perfil visibles para todos"
+  on public.profile_cards
+  for select
+  using (true);
+
+drop policy if exists "Usuarios crean su propia tarjeta de perfil" on public.profile_cards;
+create policy "Usuarios crean su propia tarjeta de perfil"
+  on public.profile_cards
+  for insert
+  to authenticated
+  with check (auth.uid() = profile_id);
+
+drop policy if exists "Usuarios actualizan su propia tarjeta de perfil" on public.profile_cards;
+create policy "Usuarios actualizan su propia tarjeta de perfil"
+  on public.profile_cards
+  for update
+  to authenticated
+  using (auth.uid() = profile_id)
+  with check (auth.uid() = profile_id);
+
+drop policy if exists "Usuarios borran su propia tarjeta de perfil" on public.profile_cards;
+create policy "Usuarios borran su propia tarjeta de perfil"
+  on public.profile_cards
+  for delete
+  to authenticated
+  using (auth.uid() = profile_id);
+
 -- Políticas de notifications (PRIVADAS)
 drop policy if exists "Usuarios ven solo sus notificaciones" on public.notifications;
 create policy "Usuarios ven solo sus notificaciones"
@@ -670,6 +803,108 @@ create trigger trg_notify_on_wall_note
   for each row
   execute function public.notify_on_wall_note();
 
+create or replace function public.notify_on_anon_question()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.sender_id is null or new.profile_id <> new.sender_id then
+    insert into public.notifications (user_id, actor_id, type, post_id)
+    values (new.profile_id, null, 'anon_question', null);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_anon_question on public.profile_anonymous_questions;
+create trigger trg_notify_on_anon_question
+  after insert on public.profile_anonymous_questions
+  for each row
+  execute function public.notify_on_anon_question();
+
+create or replace function public.notify_mentions_on_post()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  mentioned_handle text;
+  mentioned_user_id uuid;
+  effective_actor_id uuid;
+begin
+  if new.content is null or position('@' in new.content) = 0 then
+    return new;
+  end if;
+
+  effective_actor_id := case when new.is_anonymous then null else new.user_id end;
+
+  for mentioned_handle in
+    select distinct lower(m[1])
+    from regexp_matches(new.content, '@([A-Za-z0-9._-]+)', 'g') as m
+  loop
+    for mentioned_user_id in
+      select id
+      from public.profiles
+      where lower(username) = mentioned_handle
+        and id <> new.user_id
+    loop
+      insert into public.notifications (user_id, actor_id, type, post_id)
+      values (mentioned_user_id, effective_actor_id, 'mention', new.id);
+    end loop;
+  end loop;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_mentions_on_post on public.posts;
+create trigger trg_notify_mentions_on_post
+  after insert on public.posts
+  for each row
+  execute function public.notify_mentions_on_post();
+
+create or replace function public.notify_mentions_on_reply()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  mentioned_handle text;
+  mentioned_user_id uuid;
+begin
+  if new.content is null or position('@' in new.content) = 0 then
+    return new;
+  end if;
+
+  for mentioned_handle in
+    select distinct lower(m[1])
+    from regexp_matches(new.content, '@([A-Za-z0-9._-]+)', 'g') as m
+  loop
+    for mentioned_user_id in
+      select id
+      from public.profiles
+      where lower(username) = mentioned_handle
+        and id <> new.user_id
+    loop
+      insert into public.notifications (user_id, actor_id, type, post_id)
+      values (mentioned_user_id, new.user_id, 'mention', new.post_id);
+    end loop;
+  end loop;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_mentions_on_reply on public.replies;
+create trigger trg_notify_mentions_on_reply
+  after insert on public.replies
+  for each row
+  execute function public.notify_mentions_on_reply();
+
 -- 6. Storage para imágenes de posts (bucket público "post-images")
 -- ----------------------------------------------------------------------------
 
@@ -723,6 +958,8 @@ alter table public.salseo_reactions replica identity full;
 alter table public.follows replica identity full;
 alter table public.notifications replica identity full;
 alter table public.profile_wall_notes replica identity full;
+alter table public.profile_anonymous_questions replica identity full;
+alter table public.profile_cards replica identity full;
 
 do $$
 declare
@@ -735,7 +972,9 @@ declare
     'salseo_reactions',
     'follows',
     'notifications',
-    'profile_wall_notes'
+    'profile_wall_notes',
+    'profile_anonymous_questions',
+    'profile_cards'
   ];
 begin
   foreach tbl in array realtime_tables
@@ -752,3 +991,5 @@ begin
   end loop;
 end;
 $$;
+
+notify pgrst, 'reload schema';
