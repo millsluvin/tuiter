@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
+  BarChart3,
+  Check,
   CornerDownRight,
   Loader2,
   MessagesSquare,
+  Plus,
   Reply,
   Send,
   Trash2,
@@ -18,19 +21,30 @@ import {
   addChatReaction,
   fetchHydratedChatMessageById,
   performToggleChatReaction,
+  performVoteChatPoll,
   removeChatReaction,
+  removePollVote,
+  upsertPollVote,
 } from "@/lib/chat-actions";
 import {
   CHAT_REACTION_EMOJIS,
   MAX_CHAT_MESSAGE_LENGTH,
+  MAX_CHAT_POLL_OPTION_LENGTH,
+  MAX_CHAT_POLL_QUESTION_LENGTH,
+  formatChatDateDivider,
+  formatChatShortTime,
   formatChatTime,
+  getLocalDateKey,
   getProfileDisplayName,
 } from "@/lib/utils";
-import type {
-  ChatMessageWithMeta,
-  ChatReactionEmoji,
-  ChatReactionRecord,
-  Profile,
+import {
+  normalizeChatPollRow,
+  type ChatMessageWithMeta,
+  type ChatPollVoteRecord,
+  type ChatReactionEmoji,
+  type ChatReactionRecord,
+  type Profile,
+  type RawChatPollInput,
 } from "@/types/database";
 import { Avatar } from "@/components/Avatar";
 import { DiscordLoginButton } from "@/components/DiscordLoginButton";
@@ -46,6 +60,15 @@ interface TypingPayload {
   name?: string;
   isTyping?: boolean;
 }
+
+interface OnlineUser {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+const GROUP_WINDOW_MS = 2 * 60 * 1000;
 
 function formatTypingBanner(names: string[]): string {
   if (names.length === 0) return "";
@@ -67,9 +90,15 @@ export function ChatClient({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Encuesta rápida
+  const [pollOpen, setPollOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState("");
+  const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
+  const [sendingPoll, setSendingPoll] = useState(false);
+
   const [isAtBottom, setIsAtBottom] = useState(true);
   const [unseenCount, setUnseenCount] = useState(0);
-  const [onlineCount, setOnlineCount] = useState(0);
+  const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
 
   const listRef = useRef<HTMLDivElement>(null);
@@ -86,9 +115,7 @@ export function ChatClient({
   >(new Map());
 
   const currentUserId = currentProfile?.id ?? null;
-  const currentTypingLabel = currentProfile
-    ? currentProfile.username
-    : "";
+  const currentTypingLabel = currentProfile ? currentProfile.username : "";
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -133,7 +160,7 @@ export function ChatClient({
     }
   }
 
-  // Canal DB Realtime (mensajes y reacciones)
+  // Canal DB Realtime (mensajes, reacciones, encuestas y votos)
   useEffect(() => {
     const supabase = createClient();
 
@@ -162,7 +189,8 @@ export function ChatClient({
             return [...prev, hydrated];
           });
 
-          const isMine = currentUserId !== null && hydrated.user_id === currentUserId;
+          const isMine =
+            currentUserId !== null && hydrated.user_id === currentUserId;
           if (isMine || isAtBottomRef.current) {
             requestAnimationFrame(() => scrollToBottom("smooth"));
           } else {
@@ -229,6 +257,116 @@ export function ChatClient({
           );
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "chat_polls" },
+        async (payload) => {
+          const newPoll = payload.new as { id?: string; message_id?: string };
+          if (!newPoll.id || !newPoll.message_id) return;
+
+          const { data } = await supabase
+            .from("chat_polls")
+            .select(
+              "id, message_id, question, options, created_at, votes:chat_poll_votes (id, poll_id, user_id, option_index)"
+            )
+            .eq("id", newPoll.id)
+            .maybeSingle();
+
+          if (!data) return;
+          const normalizedPoll = normalizeChatPollRow(
+            data as unknown as RawChatPollInput
+          );
+          if (!normalizedPoll) return;
+
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === normalizedPoll.message_id
+                ? { ...msg, poll: normalizedPoll }
+                : msg
+            )
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "chat_poll_votes" },
+        (payload) => {
+          const vote = payload.new as Partial<ChatPollVoteRecord>;
+          if (
+            !vote.id ||
+            !vote.poll_id ||
+            !vote.user_id ||
+            typeof vote.option_index !== "number"
+          ) {
+            return;
+          }
+          const record: ChatPollVoteRecord = {
+            id: vote.id,
+            poll_id: vote.poll_id,
+            user_id: vote.user_id,
+            option_index: vote.option_index,
+          };
+
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.poll && msg.poll.id === record.poll_id
+                ? { ...msg, poll: upsertPollVote(msg.poll, record) }
+                : msg
+            )
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "chat_poll_votes" },
+        (payload) => {
+          const vote = payload.new as Partial<ChatPollVoteRecord>;
+          if (
+            !vote.id ||
+            !vote.poll_id ||
+            !vote.user_id ||
+            typeof vote.option_index !== "number"
+          ) {
+            return;
+          }
+          const record: ChatPollVoteRecord = {
+            id: vote.id,
+            poll_id: vote.poll_id,
+            user_id: vote.user_id,
+            option_index: vote.option_index,
+          };
+
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.poll && msg.poll.id === record.poll_id
+                ? { ...msg, poll: upsertPollVote(msg.poll, record) }
+                : msg
+            )
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "chat_poll_votes" },
+        (payload) => {
+          const oldVote = payload.old as Partial<ChatPollVoteRecord>;
+          if (!oldVote.id && !oldVote.user_id) return;
+
+          setMessages((prev) =>
+            prev.map((msg) => {
+              if (!msg.poll) return msg;
+              if (oldVote.poll_id && msg.poll.id !== oldVote.poll_id) return msg;
+              return {
+                ...msg,
+                poll: removePollVote(msg.poll, {
+                  id: oldVote.id,
+                  user_id: oldVote.user_id,
+                }),
+              };
+            })
+          );
+        }
+      )
       .subscribe();
 
     return () => {
@@ -236,10 +374,11 @@ export function ChatClient({
     };
   }, [currentUserId, markChatAsRead, scrollToBottom]);
 
-  // Canal Realtime Broadcast + Presence (usuarios conectados y "escribiendo...")
+  // Canal Realtime Broadcast + Presence (avatares conectados y "escribiendo...")
   useEffect(() => {
     const supabase = createClient();
-    const presenceKey = currentProfile?.id ?? `guest-${Math.random().toString(36).slice(2, 8)}`;
+    const presenceKey =
+      currentProfile?.id ?? `guest-${Math.random().toString(36).slice(2, 8)}`;
 
     const liveChannel = supabase.channel("chat-room-live", {
       config: {
@@ -266,11 +405,23 @@ export function ChatClient({
 
     liveChannel
       .on("presence", { event: "sync" }, () => {
-        const state = liveChannel.presenceState();
-        const activeIds = Object.keys(state).filter(
-          (key) => !key.startsWith("guest-")
-        );
-        setOnlineCount(activeIds.length);
+        const state = liveChannel.presenceState<OnlineUser>();
+        const uniqueUsers = new Map<string, OnlineUser>();
+
+        for (const [key, metas] of Object.entries(state)) {
+          if (key.startsWith("guest-")) continue;
+          const first = metas?.[0];
+          if (first && typeof first.userId === "string" && first.username) {
+            uniqueUsers.set(first.userId, {
+              userId: first.userId,
+              username: first.username,
+              displayName: first.displayName || first.username,
+              avatarUrl: first.avatarUrl ?? null,
+            });
+          }
+        }
+
+        setOnlineUsers(Array.from(uniqueUsers.values()));
       })
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         const data = (payload ?? {}) as TypingPayload;
@@ -302,7 +453,9 @@ export function ChatClient({
         if (status === "SUBSCRIBED" && currentProfile) {
           await liveChannel.track({
             userId: currentProfile.id,
-            name: currentProfile.username,
+            username: currentProfile.username,
+            displayName: getProfileDisplayName(currentProfile),
+            avatarUrl: currentProfile.avatar_url,
           });
         }
       });
@@ -428,6 +581,154 @@ export function ChatClient({
     }
   }
 
+  async function handleCreatePoll(event: React.FormEvent) {
+    event.preventDefault();
+    if (!currentProfile || sendingPoll) return;
+
+    const cleanQuestion = pollQuestion.trim();
+    const cleanOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
+
+    if (!cleanQuestion || cleanOptions.length < 2) {
+      setFeedback("Escribe una pregunta y al menos 2 opciones.");
+      return;
+    }
+
+    setSendingPoll(true);
+    setFeedback(null);
+
+    try {
+      const supabase = createClient();
+      const { data: msgRow, error: msgError } = await supabase
+        .from("chat_messages")
+        .insert({
+          user_id: currentProfile.id,
+          content: `📊 Encuesta: ${cleanQuestion}`,
+          reply_to_id: null,
+        })
+        .select("id")
+        .single();
+
+      if (msgError || !msgRow) {
+        throw new Error(
+          msgError?.message
+            ? `No se pudo crear la encuesta: ${msgError.message}`
+            : "No se pudo crear la encuesta."
+        );
+      }
+
+      const { error: pollError } = await supabase.from("chat_polls").insert({
+        message_id: msgRow.id,
+        question: cleanQuestion,
+        options: cleanOptions.slice(0, 4),
+      });
+
+      if (pollError) {
+        await supabase.from("chat_messages").delete().eq("id", msgRow.id);
+        throw new Error(
+          pollError.message
+            ? `No se pudo guardar la encuesta: ${pollError.message}`
+            : "No se pudo guardar la encuesta."
+        );
+      }
+
+      const hydrated = await fetchHydratedChatMessageById(
+        supabase,
+        msgRow.id,
+        messagesRef.current
+      );
+
+      if (hydrated) {
+        setMessages((prev) => {
+          const exists = prev.some((m) => m.id === hydrated.id);
+          if (exists) {
+            return prev.map((m) => (m.id === hydrated.id ? hydrated : m));
+          }
+          return [...prev, hydrated];
+        });
+      }
+
+      setPollQuestion("");
+      setPollOptions(["", ""]);
+      setPollOpen(false);
+      markChatAsRead();
+      requestAnimationFrame(() => scrollToBottom("smooth"));
+    } catch (err) {
+      setFeedback(
+        err instanceof Error ? err.message : "Error al lanzar la encuesta."
+      );
+    } finally {
+      setSendingPoll(false);
+    }
+  }
+
+  async function handleVotePoll(
+    message: ChatMessageWithMeta,
+    optionIndex: number
+  ) {
+    if (!message.poll) return;
+    if (!currentUserId) {
+      setFeedback("Inicia sesión con Discord para votar en encuestas.");
+      return;
+    }
+
+    const poll = message.poll;
+    const existingVote = poll.votes.find((v) => v.user_id === currentUserId);
+    const isRemoving = existingVote?.option_index === optionIndex;
+
+    const optimisticVote: ChatPollVoteRecord = {
+      id: `temp-vote-${currentUserId}-${poll.id}`,
+      poll_id: poll.id,
+      user_id: currentUserId,
+      option_index: optionIndex,
+    };
+
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== message.id || !m.poll) return m;
+        return {
+          ...m,
+          poll: isRemoving
+            ? removePollVote(m.poll, { user_id: currentUserId })
+            : upsertPollVote(m.poll, optimisticVote),
+        };
+      })
+    );
+
+    const supabase = createClient();
+    const { data, removed, error } = await performVoteChatPoll(
+      supabase,
+      poll.id,
+      currentUserId,
+      optionIndex,
+      existingVote
+    );
+
+    if (error) {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== message.id || !m.poll) return m;
+          return {
+            ...m,
+            poll: existingVote
+              ? upsertPollVote(m.poll, existingVote)
+              : removePollVote(m.poll, { user_id: currentUserId }),
+          };
+        })
+      );
+      setFeedback("No se pudo registrar tu voto.");
+      return;
+    }
+
+    if (!removed && data) {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== message.id || !m.poll) return m;
+          return { ...m, poll: upsertPollVote(m.poll, data) };
+        })
+      );
+    }
+  }
+
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -533,31 +834,67 @@ export function ChatClient({
 
   const typingNames = useMemo(() => Object.values(typingUsers), [typingUsers]);
   const typingBanner = formatTypingBanner(typingNames);
+  const visibleOnlineUsers = onlineUsers.slice(0, 8);
+  const extraOnlineCount = Math.max(0, onlineUsers.length - 8);
 
   return (
     <div className="flex h-[calc(100dvh-56px)] flex-col md:h-screen">
-      {/* Cabecera */}
-      <header className="flex shrink-0 items-center justify-between border-b border-[#2f3336] bg-[#000000]/90 px-4 py-3 backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
-          <MessagesSquare className="h-5 w-5 text-[#1d9bf0]" />
-          <div>
-            <h1 className="text-lg font-extrabold tracking-tight text-white">
-              Chat
-            </h1>
-            <p className="text-xs text-[#71767b]">
-              Sala de la comunidad en directo
-            </p>
+      {/* Cabecera + conectados en vivo */}
+      <header className="shrink-0 border-b border-[#2f3336] bg-[#000000]/90 backdrop-blur-md">
+        <div className="flex items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <MessagesSquare className="h-5 w-5 text-[#1d9bf0]" />
+            <div>
+              <h1 className="text-lg font-extrabold tracking-tight text-white">
+                Chat
+              </h1>
+              <p className="text-xs text-[#71767b]">
+                Sala de la comunidad en directo
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-2.5 py-1 text-[11px] font-medium text-[#e7e9ea]">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+            <span>
+              {onlineUsers.length > 0
+                ? `${onlineUsers.length} conectado${onlineUsers.length === 1 ? "" : "s"}`
+                : "En vivo"}
+            </span>
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-2.5 py-1 text-[11px] font-medium text-[#e7e9ea]">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-          <span>
-            {onlineCount > 0
-              ? `${onlineCount} conectado${onlineCount === 1 ? "" : "s"}`
-              : "En vivo"}
-          </span>
-        </div>
+        {/* Barra de avatares conectados ahora mismo */}
+        {onlineUsers.length > 0 && (
+          <div className="flex items-center gap-2.5 border-t border-[#2f3336]/70 bg-[#16181c]/40 px-4 py-2">
+            <span className="shrink-0 text-[11px] font-semibold text-[#71767b]">
+              En línea:
+            </span>
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {visibleOnlineUsers.map((user) => (
+                <Link
+                  key={user.userId}
+                  href={`/profile/${user.userId}`}
+                  title={`${user.displayName} (@${user.username})`}
+                  className="relative shrink-0 transition hover:scale-105"
+                >
+                  <Avatar
+                    src={user.avatarUrl}
+                    alt={user.displayName}
+                    size="sm"
+                    className="h-7 w-7 text-[10px]"
+                  />
+                  <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#000000] bg-emerald-400" />
+                </Link>
+              ))}
+              {extraOnlineCount > 0 && (
+                <span className="rounded-full border border-[#2f3336] bg-[#16181c] px-2 py-0.5 text-[11px] font-bold text-[#e7e9ea]">
+                  +{extraOnlineCount}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Lista de mensajes */}
@@ -575,13 +912,29 @@ export function ChatClient({
               Aún no hay mensajes en el chat
             </h2>
             <p className="mt-1 max-w-sm text-sm text-[#71767b]">
-              Saluda al grupo. Los mensajes del chat son en vivo y no se publican
-              en tu perfil.
+              Saluda al grupo o lanza una encuesta rápida. Los mensajes del chat
+              son en vivo y no se publican en tu perfil.
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            {messages.map((msg) => {
+          <div>
+            {messages.map((msg, index) => {
+              const prev = index > 0 ? messages[index - 1] : null;
+              const currentDateKey = getLocalDateKey(msg.created_at);
+              const prevDateKey = prev ? getLocalDateKey(prev.created_at) : "";
+              const showDateDivider = !prev || currentDateKey !== prevDateKey;
+
+              const isGrouped =
+                prev !== null &&
+                !showDateDivider &&
+                prev.user_id === msg.user_id &&
+                !msg.reply_to_id &&
+                !msg.poll &&
+                !prev.poll &&
+                new Date(msg.created_at).getTime() -
+                  new Date(prev.created_at).getTime() <
+                  GROUP_WINDOW_MS;
+
               const authorName = getProfileDisplayName(msg.author);
               const isOwner = currentUserId === msg.user_id;
               const isConfirmingDelete = confirmDeleteId === msg.id;
@@ -602,165 +955,292 @@ export function ChatClient({
                 reactionCounts.set(r.emoji, entry);
               }
 
+              const poll = msg.poll;
+              const totalVotes = poll ? poll.votes.length : 0;
+              const myVote =
+                poll && currentUserId
+                  ? poll.votes.find((v) => v.user_id === currentUserId)
+                  : undefined;
+
               return (
-                <div
-                  key={msg.id}
-                  id={`chat-msg-${msg.id}`}
-                  className="group rounded-2xl border border-[#2f3336]/70 bg-[#16181c]/45 px-3.5 py-3 transition hover:border-[#2f3336] hover:bg-[#16181c]/80"
-                >
-                  {/* Referencia a mensaje respondido */}
-                  {msg.reply_to && (
-                    <button
-                      type="button"
-                      onClick={() => scrollToReferencedMessage(msg.reply_to!.id)}
-                      className="mb-2 flex w-full items-center gap-2 rounded-xl border border-[#2f3336] bg-black/35 px-2.5 py-1.5 text-left text-xs text-[#71767b] transition hover:border-[#1d9bf0]/40 hover:text-[#e7e9ea]"
-                    >
-                      <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-[#1d9bf0]" />
-                      <span className="shrink-0 font-semibold text-white">
-                        @{msg.reply_to.author.username}
+                <Fragment key={msg.id}>
+                  {/* Separador sutil por fecha */}
+                  {showDateDivider && (
+                    <div className="my-4 flex items-center gap-3">
+                      <div className="h-px flex-1 bg-[#2f3336]" />
+                      <span className="rounded-full border border-[#2f3336] bg-[#16181c] px-3 py-0.5 text-[11px] font-semibold text-[#71767b]">
+                        {formatChatDateDivider(msg.created_at)}
                       </span>
-                      <span className="truncate">{msg.reply_to.content}</span>
-                    </button>
+                      <div className="h-px flex-1 bg-[#2f3336]" />
+                    </div>
                   )}
 
-                  <div className="flex gap-3">
-                    <Link
-                      href={`/profile/${msg.author.id}`}
-                      className="shrink-0 self-start"
-                    >
-                      <Avatar
-                        src={msg.author.avatar_url}
-                        alt={authorName}
-                        size="md"
-                      />
-                    </Link>
+                  <div
+                    id={`chat-msg-${msg.id}`}
+                    className={`group rounded-2xl px-2.5 transition hover:bg-[#16181c]/70 ${
+                      isGrouped ? "mt-0.5 py-1" : "mt-3 pt-2.5 pb-1.5"
+                    }`}
+                  >
+                    {/* Referencia a mensaje respondido */}
+                    {msg.reply_to && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          scrollToReferencedMessage(msg.reply_to!.id)
+                        }
+                        className="mb-1.5 ml-12 flex w-[calc(100%-3rem)] items-center gap-2 rounded-xl border border-[#2f3336] bg-black/40 px-2.5 py-1 text-left text-xs text-[#71767b] transition hover:border-[#1d9bf0]/40 hover:text-[#e7e9ea]"
+                      >
+                        <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-[#1d9bf0]" />
+                        <span className="shrink-0 font-semibold text-white">
+                          @{msg.reply_to.author.username}
+                        </span>
+                        <span className="truncate">{msg.reply_to.content}</span>
+                      </button>
+                    )}
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
-                          <Link
-                            href={`/profile/${msg.author.id}`}
-                            className="truncate font-bold text-white hover:underline"
-                          >
-                            {authorName}
-                          </Link>
-                          <Link
-                            href={`/profile/${msg.author.id}`}
-                            className="truncate text-xs text-[#71767b]"
-                          >
-                            @{msg.author.username}
-                          </Link>
-                          <span className="text-xs text-[#71767b]">·</span>
-                          <span className="shrink-0 text-xs text-[#71767b]">
-                            {formatChatTime(msg.created_at)}
+                    <div className="flex gap-3">
+                      {isGrouped ? (
+                        <div className="flex w-10 shrink-0 items-start justify-end pt-1">
+                          <span className="text-[10px] text-[#71767b] opacity-0 transition group-hover:opacity-100 tabular-nums">
+                            {formatChatShortTime(msg.created_at)}
                           </span>
                         </div>
-
-                        {/* Botones de acción por mensaje */}
-                        <div className="flex shrink-0 items-center gap-1">
-                          {currentProfile && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplyingTo(msg);
-                                textareaRef.current?.focus();
-                              }}
-                              title="Responder / citar"
-                              aria-label="Responder mensaje"
-                              className="rounded-full p-1.5 text-[#71767b] transition hover:bg-[#1d9bf0]/10 hover:text-[#1d9bf0]"
-                            >
-                              <Reply className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-
-                          {isOwner && !isConfirmingDelete && (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(msg.id)}
-                              title="Borrar mensaje"
-                              aria-label="Borrar mensaje"
-                              className="rounded-full p-1.5 text-[#71767b] transition hover:bg-rose-500/10 hover:text-rose-400"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {isConfirmingDelete && (
-                        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs">
-                          <span className="text-rose-200">
-                            ¿Borrar este mensaje?
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-full px-2 py-0.5 text-[#e7e9ea] hover:bg-white/10"
-                            >
-                              Cancelar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMessage(msg.id)}
-                              disabled={deletingId === msg.id}
-                              className="rounded-full bg-rose-600 px-2.5 py-0.5 font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-                            >
-                              {deletingId === msg.id
-                                ? "Borrando..."
-                                : "Borrar"}
-                            </button>
-                          </div>
-                        </div>
+                      ) : (
+                        <Link
+                          href={`/profile/${msg.author.id}`}
+                          className="shrink-0 self-start"
+                        >
+                          <Avatar
+                            src={msg.author.avatar_url}
+                            alt={authorName}
+                            size="md"
+                          />
+                        </Link>
                       )}
 
-                      <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[#e7e9ea]">
-                        <MentionText text={msg.content} />
-                      </p>
-
-                      {/* Reacciones activas + barra rápida */}
-                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                        {Array.from(reactionCounts.entries()).map(
-                          ([emoji, info]) => (
-                            <button
-                              key={emoji}
-                              type="button"
-                              onClick={() => handleToggleReaction(msg, emoji)}
-                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition ${
-                                info.reactedByMe
-                                  ? "border-[#1d9bf0]/60 bg-[#1d9bf0]/15 text-white"
-                                  : "border-[#2f3336] bg-black/40 text-[#e7e9ea] hover:border-[#536471]"
-                              }`}
-                            >
-                              <span>{emoji}</span>
-                              <span className="font-semibold tabular-nums">
-                                {info.count}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          {!isGrouped ? (
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
+                              <Link
+                                href={`/profile/${msg.author.id}`}
+                                className="truncate font-bold text-white hover:underline"
+                              >
+                                {authorName}
+                              </Link>
+                              <Link
+                                href={`/profile/${msg.author.id}`}
+                                className="truncate text-xs text-[#71767b]"
+                              >
+                                @{msg.author.username}
+                              </Link>
+                              <span className="text-xs text-[#71767b]">·</span>
+                              <span className="shrink-0 text-xs text-[#71767b]">
+                                {formatChatTime(msg.created_at)}
                               </span>
-                            </button>
-                          )
+                            </div>
+                          ) : (
+                            <div className="min-w-0 flex-1">
+                              {!poll && (
+                                <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[#e7e9ea]">
+                                  <MentionText text={msg.content} />
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Botones de acción por mensaje */}
+                          <div
+                            className={`flex shrink-0 items-center gap-0.5 ${
+                              isGrouped
+                                ? "opacity-0 transition group-hover:opacity-100"
+                                : ""
+                            }`}
+                          >
+                            {currentProfile && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReplyingTo(msg);
+                                  textareaRef.current?.focus();
+                                }}
+                                title="Responder / citar"
+                                aria-label="Responder mensaje"
+                                className="rounded-full p-1 text-[#71767b] transition hover:bg-[#1d9bf0]/10 hover:text-[#1d9bf0]"
+                              >
+                                <Reply className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+
+                            {isOwner && !isConfirmingDelete && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(msg.id)}
+                                title="Borrar mensaje"
+                                aria-label="Borrar mensaje"
+                                className="rounded-full p-1 text-[#71767b] transition hover:bg-rose-500/10 hover:text-rose-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isConfirmingDelete && (
+                          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs">
+                            <span className="text-rose-200">
+                              ¿Borrar este mensaje?
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="rounded-full px-2 py-0.5 text-[#e7e9ea] hover:bg-white/10"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMessage(msg.id)}
+                                disabled={deletingId === msg.id}
+                                className="rounded-full bg-rose-600 px-2.5 py-0.5 font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                              >
+                                {deletingId === msg.id
+                                  ? "Borrando..."
+                                  : "Borrar"}
+                              </button>
+                            </div>
+                          </div>
                         )}
 
-                        {currentProfile && (
-                          <div className="flex items-center gap-0.5 opacity-75 transition group-hover:opacity-100">
-                            {CHAT_REACTION_EMOJIS.filter(
-                              (e) => !reactionCounts.has(e)
-                            ).map((emoji) => (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={() => handleToggleReaction(msg, emoji)}
-                                title={`Reaccionar con ${emoji}`}
-                                className="rounded-full px-1.5 py-0.5 text-xs opacity-65 transition hover:bg-white/10 hover:opacity-100"
-                              >
-                                {emoji}
-                              </button>
-                            ))}
+                        {/* Texto normal (si no es continuado) */}
+                        {!isGrouped && !poll && (
+                          <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[#e7e9ea]">
+                            <MentionText text={msg.content} />
+                          </p>
+                        )}
+
+                        {/* Tarjeta de encuesta rápida */}
+                        {poll && (
+                          <div className="mt-1.5 rounded-2xl border border-[#2f3336] bg-[#16181c] p-3.5">
+                            <div className="mb-2.5 flex items-center gap-2">
+                              <BarChart3 className="h-4 w-4 shrink-0 text-[#1d9bf0]" />
+                              <p className="text-sm font-bold text-white">
+                                {poll.question}
+                              </p>
+                            </div>
+
+                            <div className="space-y-2">
+                              {poll.options.map((optionLabel, optIndex) => {
+                                const votesForOption = poll.votes.filter(
+                                  (v) => v.option_index === optIndex
+                                ).length;
+                                const percent =
+                                  totalVotes > 0
+                                    ? Math.round(
+                                        (votesForOption / totalVotes) * 100
+                                      )
+                                    : 0;
+                                const isSelected =
+                                  myVote?.option_index === optIndex;
+
+                                return (
+                                  <button
+                                    key={`${poll.id}-${optIndex}`}
+                                    type="button"
+                                    onClick={() => handleVotePoll(msg, optIndex)}
+                                    className={`relative w-full overflow-hidden rounded-xl border px-3 py-2 text-left text-xs transition ${
+                                      isSelected
+                                        ? "border-[#1d9bf0] bg-[#1d9bf0]/10"
+                                        : "border-[#2f3336] bg-black/35 hover:border-[#536471]"
+                                    }`}
+                                  >
+                                    <div
+                                      style={{ width: `${percent}%` }}
+                                      className={`pointer-events-none absolute inset-y-0 left-0 transition-all duration-300 ${
+                                        isSelected
+                                          ? "bg-[#1d9bf0]/25"
+                                          : "bg-white/[0.06]"
+                                      }`}
+                                    />
+                                    <div className="relative flex items-center justify-between gap-2">
+                                      <span className="flex items-center gap-1.5 font-semibold text-[#e7e9ea]">
+                                        {isSelected && (
+                                          <Check className="h-3.5 w-3.5 shrink-0 text-[#1d9bf0]" />
+                                        )}
+                                        <span>{optionLabel}</span>
+                                      </span>
+                                      <span className="shrink-0 text-[11px] font-bold text-[#71767b] tabular-nums">
+                                        {percent}% ({votesForOption})
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <p className="mt-2.5 text-[11px] text-[#71767b]">
+                              {totalVotes}{" "}
+                              {totalVotes === 1 ? "voto" : "votos"} · Pulsa para
+                              votar o cambiar tu voto
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Reacciones activas + barra rápida */}
+                        {(reactionCounts.size > 0 || currentProfile) && (
+                          <div
+                            className={`flex flex-wrap items-center gap-1.5 ${
+                              reactionCounts.size > 0 ? "mt-1.5" : "mt-1"
+                            }`}
+                          >
+                            {Array.from(reactionCounts.entries()).map(
+                              ([emoji, info]) => (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleReaction(msg, emoji)
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition ${
+                                    info.reactedByMe
+                                      ? "border-[#1d9bf0]/60 bg-[#1d9bf0]/15 text-white"
+                                      : "border-[#2f3336] bg-black/40 text-[#e7e9ea] hover:border-[#536471]"
+                                  }`}
+                                >
+                                  <span>{emoji}</span>
+                                  <span className="font-semibold tabular-nums">
+                                    {info.count}
+                                  </span>
+                                </button>
+                              )
+                            )}
+
+                            {currentProfile && (
+                              <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+                                {CHAT_REACTION_EMOJIS.filter(
+                                  (e) => !reactionCounts.has(e)
+                                ).map((emoji) => (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    onClick={() =>
+                                      handleToggleReaction(msg, emoji)
+                                    }
+                                    title={`Reaccionar con ${emoji}`}
+                                    className="rounded-full px-1.5 py-0.5 text-xs opacity-70 transition hover:bg-white/10 hover:opacity-100"
+                                  >
+                                    {emoji}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
                     </div>
                   </div>
-                </div>
+                </Fragment>
               );
             })}
           </div>
@@ -785,7 +1265,7 @@ export function ChatClient({
         </div>
       )}
 
-      {/* Barra fija inferior: "escribiendo..." + respuesta + input */}
+      {/* Barra fija inferior: "escribiendo..." + encuesta + respuesta + input */}
       <div className="shrink-0 border-t border-[#2f3336] bg-[#000000] px-3 pb-3 pt-2 sm:px-4">
         {/* Indicador de "escribiendo..." */}
         <div className="mb-1.5 flex h-4 items-center px-1">
@@ -819,6 +1299,105 @@ export function ChatClient({
 
         {currentProfile ? (
           <div>
+            {/* Creador inline de encuesta rápida */}
+            {pollOpen && (
+              <form
+                onSubmit={handleCreatePoll}
+                className="mb-2.5 space-y-2 rounded-2xl border border-[#2f3336] bg-[#16181c] p-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                    <BarChart3 className="h-4 w-4 text-[#1d9bf0]" />
+                    Nueva encuesta rápida
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPollOpen(false)}
+                    aria-label="Cerrar creador de encuesta"
+                    className="rounded-full p-1 text-[#71767b] hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={pollQuestion}
+                  onChange={(e) => setPollQuestion(e.target.value)}
+                  maxLength={MAX_CHAT_POLL_QUESTION_LENGTH}
+                  placeholder="Pregunta de la encuesta..."
+                  className="w-full rounded-xl border border-[#2f3336] bg-black/40 px-3 py-1.5 text-xs text-white placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
+                />
+
+                <div className="space-y-1.5">
+                  {pollOptions.map((opt, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={opt}
+                        onChange={(e) => {
+                          const next = [...pollOptions];
+                          next[idx] = e.target.value;
+                          setPollOptions(next);
+                        }}
+                        maxLength={MAX_CHAT_POLL_OPTION_LENGTH}
+                        placeholder={`Opción ${idx + 1}`}
+                        className="flex-1 rounded-xl border border-[#2f3336] bg-black/40 px-3 py-1.5 text-xs text-[#e7e9ea] placeholder:text-[#71767b] focus:border-[#1d9bf0] focus:outline-none"
+                      />
+                      {pollOptions.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPollOptions((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          aria-label={`Quitar opción ${idx + 1}`}
+                          className="rounded-full p-1 text-[#71767b] hover:bg-white/10 hover:text-rose-400"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  {pollOptions.length < 4 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPollOptions((prev) => [...prev, ""])
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#1d9bf0] hover:underline"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Añadir opción
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-[#71767b]">
+                      Máximo 4 opciones
+                    </span>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={
+                      sendingPoll ||
+                      !pollQuestion.trim() ||
+                      pollOptions.filter((o) => o.trim().length > 0).length < 2
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#1d9bf0] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#1a8cd8] disabled:opacity-50"
+                  >
+                    {sendingPoll && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    <span>Lanzar encuesta</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
             {replyingTo && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[#2f3336] bg-[#16181c] px-3 py-2 text-xs">
                 <div className="min-w-0 flex-1">
@@ -841,6 +1420,20 @@ export function ChatClient({
             )}
 
             <div className="flex items-end gap-2 rounded-2xl border border-[#2f3336] bg-[#16181c] px-3 py-2 focus-within:border-[#1d9bf0]">
+              <button
+                type="button"
+                onClick={() => setPollOpen((prev) => !prev)}
+                title="Crear encuesta rápida"
+                aria-label="Crear encuesta rápida"
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                  pollOpen
+                    ? "bg-[#1d9bf0]/20 text-[#1d9bf0]"
+                    : "text-[#71767b] hover:bg-white/10 hover:text-[#1d9bf0]"
+                }`}
+              >
+                <BarChart3 className="h-4 w-4" />
+              </button>
+
               <textarea
                 ref={textareaRef}
                 value={draft}
@@ -848,7 +1441,7 @@ export function ChatClient({
                 onKeyDown={handleKeyDown}
                 maxLength={MAX_CHAT_MESSAGE_LENGTH}
                 rows={1}
-                placeholder="Escribe un mensaje... (Enter para enviar, Shift+Enter salto de línea)"
+                placeholder="Escribe un mensaje... (Enter para enviar)"
                 aria-label="Escribe un mensaje en el chat"
                 className="max-h-28 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:outline-none"
               />
@@ -875,7 +1468,8 @@ export function ChatClient({
         ) : (
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#2f3336] bg-[#16181c]/70 px-4 py-3">
             <p className="text-xs text-[#71767b]">
-              Inicia sesión con Discord para escribir y reaccionar en el chat.
+              Inicia sesión con Discord para escribir, votar y reaccionar en el
+              chat.
             </p>
             <DiscordLoginButton compact />
           </div>

@@ -146,12 +146,29 @@ export interface ChatReplySummary {
   author: Profile;
 }
 
+export interface ChatPollVoteRecord {
+  id: string;
+  poll_id: string;
+  user_id: string;
+  option_index: number;
+}
+
+export interface ChatPollData {
+  id: string;
+  message_id: string;
+  question: string;
+  options: string[];
+  created_at: string;
+  votes: ChatPollVoteRecord[];
+}
+
 export interface ChatMessageWithMeta {
   id: string;
   user_id: string;
   content: string;
   reply_to_id: string | null;
   reply_to: ChatReplySummary | null;
+  poll: ChatPollData | null;
   created_at: string;
   author: Profile;
   reactions: ChatReactionRecord[];
@@ -299,6 +316,19 @@ export const CHAT_MESSAGE_SELECT_FIELDS = `
     message_id,
     user_id,
     emoji
+  ),
+  poll:chat_polls (
+    id,
+    message_id,
+    question,
+    options,
+    created_at,
+    votes:chat_poll_votes (
+      id,
+      poll_id,
+      user_id,
+      option_index
+    )
   )
 `;
 
@@ -414,6 +444,22 @@ export interface RawChatReactionInput {
   emoji?: unknown;
 }
 
+export interface RawChatPollVoteInput {
+  id?: unknown;
+  poll_id?: unknown;
+  user_id?: unknown;
+  option_index?: unknown;
+}
+
+export interface RawChatPollInput {
+  id?: unknown;
+  message_id?: unknown;
+  question?: unknown;
+  options?: unknown;
+  created_at?: unknown;
+  votes?: RawChatPollVoteInput[] | null;
+}
+
 export interface RawChatMessageRow {
   id: string;
   user_id: string;
@@ -422,6 +468,7 @@ export interface RawChatMessageRow {
   created_at: string;
   author: RawProfileInput | RawProfileInput[] | null;
   reactions?: RawChatReactionInput[] | null;
+  poll?: RawChatPollInput | RawChatPollInput[] | null;
 }
 
 function asString(value: unknown, fallback = ""): string {
@@ -672,6 +719,48 @@ const VALID_CHAT_EMOJIS: Set<ChatReactionEmoji> = new Set([
   "👍",
 ]);
 
+export function normalizeChatPollRow(
+  raw: RawChatPollInput | RawChatPollInput[] | null | undefined
+): ChatPollData | null {
+  const item = Array.isArray(raw) ? raw[0] : raw;
+  if (!item || typeof item.id !== "string" || typeof item.message_id !== "string") {
+    return null;
+  }
+
+  const options = Array.isArray(item.options)
+    ? item.options
+        .filter((opt): opt is string => typeof opt === "string" && opt.trim().length > 0)
+        .slice(0, 4)
+    : [];
+
+  if (options.length < 2) return null;
+
+  const rawVotes = Array.isArray(item.votes) ? item.votes : [];
+  const votes: ChatPollVoteRecord[] = rawVotes
+    .filter(
+      (v): v is { id: string; poll_id: string; user_id: string; option_index: number } =>
+        typeof v?.id === "string" &&
+        typeof v?.poll_id === "string" &&
+        typeof v?.user_id === "string" &&
+        typeof v?.option_index === "number"
+    )
+    .map((v) => ({
+      id: v.id,
+      poll_id: v.poll_id,
+      user_id: v.user_id,
+      option_index: v.option_index,
+    }));
+
+  return {
+    id: item.id,
+    message_id: item.message_id,
+    question: asString(item.question, ""),
+    options,
+    created_at: asString(item.created_at, new Date().toISOString()),
+    votes,
+  };
+}
+
 export function normalizeChatMessageRow(
   row: RawChatMessageRow
 ): ChatMessageWithMeta {
@@ -698,6 +787,7 @@ export function normalizeChatMessageRow(
     content: row.content,
     reply_to_id: row.reply_to_id ?? null,
     reply_to: null,
+    poll: normalizeChatPollRow(row.poll),
     created_at: row.created_at,
     author: normalizeProfile(row.author, row.user_id),
     reactions,

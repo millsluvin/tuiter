@@ -11,6 +11,8 @@ export const MAX_WALL_NOTE_LENGTH = 160;
 export const MAX_ANON_QUESTION_LENGTH = 240;
 export const MAX_PROFILE_CARD_IMAGES = 3;
 export const MAX_CHAT_MESSAGE_LENGTH = 1000;
+export const MAX_CHAT_POLL_QUESTION_LENGTH = 180;
+export const MAX_CHAT_POLL_OPTION_LENGTH = 80;
 export const CHAT_REACTION_EMOJIS: readonly ChatReactionEmoji[] = [
   "❤️",
   "😂",
@@ -262,6 +264,40 @@ export function getProfileCardThemeClasses(color: ProfileCardBgColor): string {
     PROFILE_CARD_THEMES.find((item) => item.key === color)?.modalClass ??
     PROFILE_CARD_THEMES[0].modalClass
   );
+}
+
+export function getLocalDateKey(dateString: string): string {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+export function formatChatDateDivider(dateString: string): string {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const now = new Date();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+
+  const key = getLocalDateKey(dateString);
+  if (key === getLocalDateKey(now.toISOString())) return "Hoy";
+  if (key === getLocalDateKey(yesterday.toISOString())) return "Ayer";
+
+  const day = date.getDate();
+  const month = FULL_MONTHS_ES[date.getMonth()];
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${day} de ${month}`;
+  }
+  return `${day} de ${month} de ${date.getFullYear()}`;
+}
+
+export function formatChatShortTime(dateString: string): string {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return "";
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
 }
 
 export function formatChatTime(dateString: string): string {

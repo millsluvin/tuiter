@@ -307,6 +307,29 @@ create table if not exists public.chat_message_reactions (
   unique (message_id, user_id, emoji)
 );
 
+create table if not exists public.chat_polls (
+  id uuid primary key default gen_random_uuid(),
+  message_id uuid not null unique references public.chat_messages(id) on delete cascade,
+  question text not null check (
+    char_length(trim(question)) > 0
+    and char_length(question) <= 180
+  ),
+  options jsonb not null check (
+    jsonb_typeof(options) = 'array'
+    and jsonb_array_length(options) between 2 and 4
+  ),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.chat_poll_votes (
+  id uuid primary key default gen_random_uuid(),
+  poll_id uuid not null references public.chat_polls(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  option_index integer not null check (option_index >= 0 and option_index <= 3),
+  created_at timestamptz not null default now(),
+  unique (poll_id, user_id)
+);
+
 -- 2. Índices para rendimiento
 -- ----------------------------------------------------------------------------
 
@@ -329,6 +352,8 @@ create index if not exists idx_notifications_user_id_created_at on public.notifi
 create index if not exists idx_chat_messages_created_at on public.chat_messages (created_at desc);
 create index if not exists idx_chat_messages_reply_to_id on public.chat_messages (reply_to_id);
 create index if not exists idx_chat_reactions_message_id on public.chat_message_reactions (message_id);
+create index if not exists idx_chat_polls_message_id on public.chat_polls (message_id);
+create index if not exists idx_chat_poll_votes_poll_id on public.chat_poll_votes (poll_id);
 
 -- 3. Sincronización automática de usuario de Discord -> public.profiles
 -- ----------------------------------------------------------------------------
@@ -409,6 +434,8 @@ alter table public.profile_cards enable row level security;
 alter table public.notifications enable row level security;
 alter table public.chat_messages enable row level security;
 alter table public.chat_message_reactions enable row level security;
+alter table public.chat_polls enable row level security;
+alter table public.chat_poll_votes enable row level security;
 
 -- Políticas de profiles
 drop policy if exists "Perfiles visibles para todos" on public.profiles;
@@ -720,6 +747,78 @@ create policy "Usuarios autenticados reaccionan en el chat"
 drop policy if exists "Usuarios quitan sus propias reacciones del chat" on public.chat_message_reactions;
 create policy "Usuarios quitan sus propias reacciones del chat"
   on public.chat_message_reactions
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+-- Políticas de chat_polls
+grant select on table public.chat_polls to anon;
+grant select, insert, delete on table public.chat_polls to authenticated;
+grant all on table public.chat_polls to service_role;
+
+drop policy if exists "Encuestas del chat visibles para todos" on public.chat_polls;
+create policy "Encuestas del chat visibles para todos"
+  on public.chat_polls
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados crean encuestas en sus mensajes" on public.chat_polls;
+create policy "Usuarios autenticados crean encuestas en sus mensajes"
+  on public.chat_polls
+  for insert
+  to authenticated
+  with check (
+    exists (
+      select 1
+      from public.chat_messages
+      where id = message_id
+        and user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Autores borran sus encuestas del chat" on public.chat_polls;
+create policy "Autores borran sus encuestas del chat"
+  on public.chat_polls
+  for delete
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.chat_messages
+      where id = message_id
+        and user_id = auth.uid()
+    )
+  );
+
+-- Políticas de chat_poll_votes
+grant select on table public.chat_poll_votes to anon;
+grant select, insert, update, delete on table public.chat_poll_votes to authenticated;
+grant all on table public.chat_poll_votes to service_role;
+
+drop policy if exists "Votos de encuestas del chat visibles para todos" on public.chat_poll_votes;
+create policy "Votos de encuestas del chat visibles para todos"
+  on public.chat_poll_votes
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados votan en encuestas" on public.chat_poll_votes;
+create policy "Usuarios autenticados votan en encuestas"
+  on public.chat_poll_votes
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios cambian su voto en encuestas" on public.chat_poll_votes;
+create policy "Usuarios cambian su voto en encuestas"
+  on public.chat_poll_votes
+  for update
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios quitan su voto en encuestas" on public.chat_poll_votes;
+create policy "Usuarios quitan su voto en encuestas"
+  on public.chat_poll_votes
   for delete
   to authenticated
   using (auth.uid() = user_id);
@@ -1079,6 +1178,8 @@ alter table public.profile_anonymous_questions replica identity full;
 alter table public.profile_cards replica identity full;
 alter table public.chat_messages replica identity full;
 alter table public.chat_message_reactions replica identity full;
+alter table public.chat_polls replica identity full;
+alter table public.chat_poll_votes replica identity full;
 
 do $$
 declare
@@ -1095,7 +1196,9 @@ declare
     'profile_anonymous_questions',
     'profile_cards',
     'chat_messages',
-    'chat_message_reactions'
+    'chat_message_reactions',
+    'chat_polls',
+    'chat_poll_votes'
   ];
 begin
   foreach tbl in array realtime_tables
