@@ -133,6 +133,9 @@ export function ProfileClient({
   const [moodTextDraft, setMoodTextDraft] = useState(
     initialProfile.mood_text ?? ""
   );
+  const [notifyFollowedDraft, setNotifyFollowedDraft] = useState(
+    initialProfile.notify_followed_posts
+  );
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [followersCount, setFollowersCount] = useState(followerProfiles.length);
@@ -167,6 +170,7 @@ export function ProfileClient({
     setBioDraft(initialProfile.bio ?? "");
     setMoodEmojiDraft(initialProfile.mood_emoji ?? "");
     setMoodTextDraft(initialProfile.mood_text ?? "");
+    setNotifyFollowedDraft(initialProfile.notify_followed_posts);
     setPosts(initialPosts);
     setRetweetedPosts(initialRetweetedPosts);
     setBookmarkedPosts(initialBookmarkedPosts);
@@ -607,6 +611,7 @@ export function ProfileClient({
         bio: trimmedBio,
         mood_emoji: trimmedEmoji,
         mood_text: trimmedMoodText,
+        notify_followed_posts: notifyFollowedDraft,
         updated_at: new Date().toISOString(),
       })
       .eq("id", profile.id);
@@ -623,6 +628,7 @@ export function ProfileClient({
       bio: trimmedBio,
       mood_emoji: trimmedEmoji,
       mood_text: trimmedMoodText,
+      notify_followed_posts: notifyFollowedDraft,
     }));
     setEditingProfile(false);
   }
@@ -1014,6 +1020,36 @@ export function ProfileClient({
                 </span>
               </div>
 
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#2f3336] bg-black/35 px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white">
+                    Nuevos posts de seguidos
+                  </p>
+                  <p className="text-[11px] text-[#71767b]">
+                    Recibir aviso en la campanita cuando alguien a quien sigues
+                    publique un post
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={notifyFollowedDraft}
+                  aria-label="Nuevos posts de seguidos"
+                  onClick={() => setNotifyFollowedDraft((prev) => !prev)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                    notifyFollowedDraft
+                      ? "border-[#1d9bf0] bg-[#1d9bf0]"
+                      : "border-[#2f3336] bg-[#2f3336]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      notifyFollowedDraft ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -1022,6 +1058,7 @@ export function ProfileClient({
                     setBioDraft(profile.bio ?? "");
                     setMoodEmojiDraft(profile.mood_emoji ?? "");
                     setMoodTextDraft(profile.mood_text ?? "");
+                    setNotifyFollowedDraft(profile.notify_followed_posts);
                   }}
                   className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-[#e7e9ea] hover:bg-white/10"
                 >

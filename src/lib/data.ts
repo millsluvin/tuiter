@@ -75,6 +75,7 @@ export async function getShellContext(): Promise<ShellContext> {
         mood_emoji: "",
         mood_text: "",
         pinned_post_id: null,
+        notify_followed_posts: true,
         created_at: new Date().toISOString(),
       };
     }

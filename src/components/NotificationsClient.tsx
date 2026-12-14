@@ -12,6 +12,7 @@ import {
   NotebookPen,
   Quote,
   Repeat2,
+  Sparkles,
   UserPlus,
   VenetianMask,
 } from "lucide-react";
@@ -72,6 +73,10 @@ const NOTIFICATION_COPY: Record<
     text: "te envió una pregunta o recado anónimo",
     iconBg: "bg-purple-500/15 text-purple-300",
   },
+  new_post: {
+    text: "publicó un nuevo post",
+    iconBg: "bg-[#1d9bf0]/15 text-[#1d9bf0]",
+  },
 };
 
 function NotificationIcon({ type }: { type: NotificationType }) {
@@ -94,6 +99,8 @@ function NotificationIcon({ type }: { type: NotificationType }) {
       return <AtSign className="h-4 w-4" />;
     case "anon_question":
       return <VenetianMask className="h-4 w-4" />;
+    case "new_post":
+      return <Sparkles className="h-4 w-4" />;
   }
 }
 

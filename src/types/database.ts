@@ -7,6 +7,7 @@ export interface Profile {
   mood_emoji: string;
   mood_text: string;
   pinned_post_id: string | null;
+  notify_followed_posts: boolean;
   created_at: string;
   updated_at?: string;
 }
@@ -20,6 +21,7 @@ export const ANONYMOUS_PROFILE: Profile = {
   mood_emoji: "",
   mood_text: "",
   pinned_post_id: null,
+  notify_followed_posts: false,
   created_at: "",
 };
 
@@ -183,7 +185,8 @@ export type NotificationType =
   | "eyes"
   | "wall_note"
   | "mention"
-  | "anon_question";
+  | "anon_question"
+  | "new_post";
 
 export interface NotificationWithActor {
   id: string;
@@ -206,6 +209,7 @@ export const PROFILE_SELECT_FIELDS = `
   mood_emoji,
   mood_text,
   pinned_post_id,
+  notify_followed_posts,
   created_at
 `;
 
@@ -341,6 +345,7 @@ interface RawProfileInput {
   mood_emoji?: unknown;
   mood_text?: unknown;
   pinned_post_id?: unknown;
+  notify_followed_posts?: unknown;
   created_at?: unknown;
 }
 
@@ -517,6 +522,10 @@ export function normalizeProfile(
     mood_emoji: asString(item?.mood_emoji, ""),
     mood_text: asString(item?.mood_text, ""),
     pinned_post_id: asNullableString(item?.pinned_post_id),
+    notify_followed_posts:
+      typeof item?.notify_followed_posts === "boolean"
+        ? item.notify_followed_posts
+        : true,
     created_at: asString(item?.created_at, new Date().toISOString()),
   };
 }

@@ -18,6 +18,7 @@ create table if not exists public.profiles (
   mood_emoji text not null default '' check (char_length(mood_emoji) <= 12),
   mood_text text not null default '' check (char_length(mood_text) <= 60),
   pinned_post_id uuid,
+  notify_followed_posts boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -28,6 +29,8 @@ alter table public.profiles
   add column if not exists mood_text text not null default '';
 alter table public.profiles
   add column if not exists pinned_post_id uuid;
+alter table public.profiles
+  add column if not exists notify_followed_posts boolean not null default true;
 
 do $$
 begin
@@ -282,7 +285,7 @@ begin
 
   alter table public.notifications
     add constraint notifications_type_check check (
-      type in ('like', 'reply', 'retweet', 'quote', 'follow', 'eyes', 'wall_note', 'mention', 'anon_question')
+      type in ('like', 'reply', 'retweet', 'quote', 'follow', 'eyes', 'wall_note', 'mention', 'anon_question', 'new_post')
     );
 end;
 $$;
@@ -349,6 +352,9 @@ create index if not exists idx_salseo_user_id on public.salseo_reactions (user_i
 create index if not exists idx_wall_notes_profile_id_created_at on public.profile_wall_notes (profile_id, created_at desc);
 create index if not exists idx_anon_questions_profile_created on public.profile_anonymous_questions (profile_id, created_at desc);
 create index if not exists idx_notifications_user_id_created_at on public.notifications (user_id, created_at desc);
+create unique index if not exists idx_notifications_unique_new_post
+  on public.notifications (user_id, post_id, type)
+  where type = 'new_post' and post_id is not null;
 create index if not exists idx_chat_messages_created_at on public.chat_messages (created_at desc);
 create index if not exists idx_chat_messages_reply_to_id on public.chat_messages (reply_to_id);
 create index if not exists idx_chat_reactions_message_id on public.chat_message_reactions (message_id);
@@ -1120,6 +1126,42 @@ create trigger trg_notify_mentions_on_reply
   after insert on public.replies
   for each row
   execute function public.notify_mentions_on_reply();
+
+create or replace function public.notify_followers_on_post()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  -- Nunca revelar al autor si el post es una confesión anónima
+  if new.is_anonymous = true then
+    return new;
+  end if;
+
+  begin
+    insert into public.notifications (user_id, actor_id, type, post_id)
+    select f.follower_id, new.user_id, 'new_post', new.id
+    from public.follows f
+    join public.profiles p on p.id = f.follower_id
+    where f.following_id = new.user_id
+      and f.follower_id <> new.user_id
+      and coalesce(p.notify_followed_posts, true) = true
+    on conflict do nothing;
+  exception
+    when others then
+      null;
+  end;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_followers_on_post on public.posts;
+create trigger trg_notify_followers_on_post
+  after insert on public.posts
+  for each row
+  execute function public.notify_followers_on_post();
 
 -- 6. Storage para imágenes de posts (bucket público "post-images")
 -- ----------------------------------------------------------------------------
