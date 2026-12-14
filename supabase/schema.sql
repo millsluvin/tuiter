@@ -17,6 +17,7 @@ create table if not exists public.profiles (
   bio text not null default '' check (char_length(bio) <= 160),
   mood_emoji text not null default '' check (char_length(mood_emoji) <= 12),
   mood_text text not null default '' check (char_length(mood_text) <= 60),
+  banner_color text not null default 'blue',
   pinned_post_id uuid,
   notify_followed_posts boolean not null default true,
   created_at timestamptz not null default now(),
@@ -27,6 +28,8 @@ alter table public.profiles
   add column if not exists mood_emoji text not null default '';
 alter table public.profiles
   add column if not exists mood_text text not null default '';
+alter table public.profiles
+  add column if not exists banner_color text not null default 'blue';
 alter table public.profiles
   add column if not exists pinned_post_id uuid;
 alter table public.profiles
@@ -50,6 +53,15 @@ begin
   ) then
     alter table public.profiles
       add constraint profiles_mood_text_check check (char_length(mood_text) <= 60);
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'profiles_banner_color_check'
+      and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_banner_color_check check (char_length(banner_color) <= 24);
   end if;
 end;
 $$;

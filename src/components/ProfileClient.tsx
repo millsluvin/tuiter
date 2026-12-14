@@ -31,17 +31,21 @@ import {
 } from "@/lib/post-actions";
 import { usePostInteractions } from "@/lib/use-post-interactions";
 import {
+  DEFAULT_BANNER_COLOR,
   MAX_ANON_QUESTION_LENGTH,
   MAX_BIO_LENGTH,
   MAX_MOOD_TEXT_LENGTH,
   MAX_POST_LENGTH,
   MAX_WALL_NOTE_LENGTH,
   MOOD_PRESETS,
+  PROFILE_BANNER_PRESETS,
   WALL_NOTE_COLORS,
   formatJoinMonth,
   formatRelativeTime,
+  getProfileBannerPresentation,
   getProfileDisplayName,
   getWallNoteColorClasses,
+  isValidHexColor,
 } from "@/lib/utils";
 import {
   ANON_QUESTION_SELECT_FIELDS,
@@ -133,6 +137,9 @@ export function ProfileClient({
   const [moodTextDraft, setMoodTextDraft] = useState(
     initialProfile.mood_text ?? ""
   );
+  const [bannerColorDraft, setBannerColorDraft] = useState(
+    initialProfile.banner_color || DEFAULT_BANNER_COLOR
+  );
   const [notifyFollowedDraft, setNotifyFollowedDraft] = useState(
     initialProfile.notify_followed_posts
   );
@@ -170,6 +177,7 @@ export function ProfileClient({
     setBioDraft(initialProfile.bio ?? "");
     setMoodEmojiDraft(initialProfile.mood_emoji ?? "");
     setMoodTextDraft(initialProfile.mood_text ?? "");
+    setBannerColorDraft(initialProfile.banner_color || DEFAULT_BANNER_COLOR);
     setNotifyFollowedDraft(initialProfile.notify_followed_posts);
     setPosts(initialPosts);
     setRetweetedPosts(initialRetweetedPosts);
@@ -603,6 +611,7 @@ export function ProfileClient({
     const trimmedBio = bioDraft.trim();
     const trimmedEmoji = moodEmojiDraft.trim();
     const trimmedMoodText = moodTextDraft.trim();
+    const nextBannerColor = bannerColorDraft.trim() || DEFAULT_BANNER_COLOR;
 
     const supabase = createClient();
     const { error } = await supabase
@@ -611,6 +620,7 @@ export function ProfileClient({
         bio: trimmedBio,
         mood_emoji: trimmedEmoji,
         mood_text: trimmedMoodText,
+        banner_color: nextBannerColor,
         notify_followed_posts: notifyFollowedDraft,
         updated_at: new Date().toISOString(),
       })
@@ -619,7 +629,11 @@ export function ProfileClient({
     setSavingProfile(false);
 
     if (error) {
-      setFeedback("No se pudo guardar el perfil.");
+      setFeedback(
+        error.message
+          ? `No se pudo guardar el perfil: ${error.message}`
+          : "No se pudo guardar el perfil."
+      );
       return;
     }
 
@@ -628,6 +642,7 @@ export function ProfileClient({
       bio: trimmedBio,
       mood_emoji: trimmedEmoji,
       mood_text: trimmedMoodText,
+      banner_color: nextBannerColor,
       notify_followed_posts: notifyFollowedDraft,
     }));
     setEditingProfile(false);
@@ -841,17 +856,20 @@ export function ProfileClient({
   }
 
   const hasMood = Boolean(profile.mood_emoji) || Boolean(profile.mood_text);
+  const activeBanner = getProfileBannerPresentation(
+    editingProfile ? bannerColorDraft : profile.banner_color
+  );
   const modalUsers =
     followModal === "followers" ? followerProfiles : followingProfiles;
 
   return (
     <div>
       {/* Barra superior */}
-      <header className="sticky top-0 z-20 flex items-center gap-4 border-b border-[#2f3336] bg-[#000000]/85 px-4 py-2.5 backdrop-blur-md">
+      <header className="sticky top-0 z-20 flex items-center gap-4 border-b border-zinc-800/80 bg-[#000000]/85 px-4 py-2.5 backdrop-blur-md md:border-[#2f3336]">
         <Link
           href="/"
           aria-label="Volver al inicio"
-          className="rounded-full p-2 text-[#e7e9ea] transition hover:bg-[#16181c]"
+          className="touch-manipulation rounded-full p-2 text-[#e7e9ea] transition hover:bg-[#16181c]"
         >
           <ArrowLeft className="h-5 w-5" />
         </Link>
@@ -868,10 +886,13 @@ export function ProfileClient({
 
       {/* Portada y cabecera del perfil */}
       <div>
-        <div className="h-32 w-full bg-gradient-to-r from-[#0b192c] via-[#132f54] to-[#1d9bf0]/40 sm:h-40" />
+        <div
+          className={`h-32 w-full transition-all duration-300 sm:h-40 ${activeBanner.className}`}
+          style={activeBanner.style}
+        />
 
-        <div className="border-b border-[#2f3336] px-4 pb-4">
-          <div className="-mt-12 flex items-end justify-between gap-3">
+        <div className="border-b border-zinc-800/80 px-4 pb-4 md:border-[#2f3336]">
+          <div className="-mt-12 flex items-end justify-between gap-2 md:gap-3">
             <Avatar
               src={profile.avatar_url}
               alt={displayName}
@@ -881,54 +902,113 @@ export function ProfileClient({
 
             {isOwnProfile ? (
               !editingProfile && (
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                <>
+                  {/* Acciones compactas en móvil */}
+                  <div className="flex items-center justify-end gap-1.5 md:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile(true)}
+                      className="touch-manipulation inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#2f3336] bg-[#000000] px-3 text-xs font-bold text-white transition hover:bg-[#16181c]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Editar perfil</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCardModalOpen(true)}
+                      aria-label="Tarjeta de perfil"
+                      title="Tarjeta de perfil"
+                      className="touch-manipulation inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#1d9bf0]/40 bg-[#1d9bf0]/15 text-[#1d9bf0] transition hover:bg-[#1d9bf0]/25"
+                    >
+                      <IdCard className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Acciones completas en escritorio */}
+                  <div className="hidden flex-wrap items-center justify-end gap-2 md:flex">
+                    <button
+                      type="button"
+                      onClick={() => setCardModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3.5 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
+                    >
+                      <IdCard className="h-3.5 w-3.5 text-[#1d9bf0]" />
+                      <span>Tarjeta de perfil</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile(true)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#16181c]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Editar perfil y estado</span>
+                    </button>
+                  </div>
+                </>
+              )
+            ) : (
+              <>
+                {/* Acciones compactas en móvil: Seguir + iconos a la derecha */}
+                <div className="flex items-center justify-end gap-1.5 md:hidden">
+                  <FollowButton
+                    targetUserId={profile.id}
+                    currentUserId={currentUserId}
+                    initialFollowing={isFollowingInitial}
+                    onChange={(nextFollowing) => {
+                      setFollowersCount((prev) =>
+                        nextFollowing ? prev + 1 : Math.max(0, prev - 1)
+                      );
+                    }}
+                  />
                   <button
                     type="button"
                     onClick={() => setCardModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3.5 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
+                    aria-label="Ver tarjeta de perfil"
+                    title="Tarjeta de perfil"
+                    className="touch-manipulation inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#1d9bf0]/40 bg-[#1d9bf0]/15 text-[#1d9bf0] transition hover:bg-[#1d9bf0]/25"
+                  >
+                    <IdCard className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("questions")}
+                    aria-label="Enviar pregunta anónima"
+                    title="Pregunta anónima"
+                    className="touch-manipulation inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-purple-500/45 bg-purple-500/20 text-purple-200 transition hover:bg-purple-500/30"
+                  >
+                    <HelpCircle className="h-4 w-4 text-purple-300" />
+                  </button>
+                </div>
+
+                {/* Acciones completas en escritorio */}
+                <div className="hidden flex-wrap items-center justify-end gap-2 md:flex">
+                  <button
+                    type="button"
+                    onClick={() => setCardModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
                   >
                     <IdCard className="h-3.5 w-3.5 text-[#1d9bf0]" />
                     <span>Tarjeta de perfil</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditingProfile(true)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#16181c]"
+                    onClick={() => setActiveTab("questions")}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-purple-500/40 bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-200 transition hover:bg-purple-500/20"
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span>Editar perfil y estado</span>
+                    <HelpCircle className="h-3.5 w-3.5 text-purple-300" />
+                    <span>Pregunta anónima</span>
                   </button>
+                  <FollowButton
+                    targetUserId={profile.id}
+                    currentUserId={currentUserId}
+                    initialFollowing={isFollowingInitial}
+                    onChange={(nextFollowing) => {
+                      setFollowersCount((prev) =>
+                        nextFollowing ? prev + 1 : Math.max(0, prev - 1)
+                      );
+                    }}
+                  />
                 </div>
-              )
-            ) : (
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCardModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
-                >
-                  <IdCard className="h-3.5 w-3.5 text-[#1d9bf0]" />
-                  <span>Tarjeta de perfil</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("questions")}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-purple-500/40 bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-200 transition hover:bg-purple-500/20"
-                >
-                  <HelpCircle className="h-3.5 w-3.5 text-purple-300" />
-                  <span>Pregunta anónima</span>
-                </button>
-                <FollowButton
-                  targetUserId={profile.id}
-                  currentUserId={currentUserId}
-                  initialFollowing={isFollowingInitial}
-                  onChange={(nextFollowing) => {
-                    setFollowersCount((prev) =>
-                      nextFollowing ? prev + 1 : Math.max(0, prev - 1)
-                    );
-                  }}
-                />
-              </div>
+              </>
             )}
           </div>
 
@@ -1020,6 +1100,72 @@ export function ProfileClient({
                 </span>
               </div>
 
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Palette className="h-3.5 w-3.5 text-[#1d9bf0]" />
+                    Color del banner
+                  </span>
+                  <span className="text-[11px] text-[#71767b]">
+                    {activeBanner.label}
+                  </span>
+                </div>
+
+                {/* Vista previa en tiempo real */}
+                <div
+                  className={`mb-2.5 h-12 w-full rounded-xl border border-[#2f3336] transition-all duration-200 ${activeBanner.className}`}
+                  style={activeBanner.style}
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {PROFILE_BANNER_PRESETS.map((preset) => {
+                    const selected = bannerColorDraft === preset.key;
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() => setBannerColorDraft(preset.key)}
+                        title={preset.label}
+                        aria-label={`Color de banner ${preset.label}`}
+                        className={`relative flex h-7 w-7 items-center justify-center rounded-full border transition ${
+                          preset.swatchClass
+                        } ${
+                          selected
+                            ? "scale-110 border-white ring-2 ring-white/40"
+                            : "border-white/25 opacity-85 hover:opacity-100"
+                        }`}
+                      >
+                        {selected && (
+                          <Check className="h-3.5 w-3.5 text-white drop-shadow" />
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  <label
+                    title="Elegir color personalizado"
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      isValidHexColor(bannerColorDraft)
+                        ? "border-white/60 bg-white/10 text-white"
+                        : "border-[#2f3336] bg-black/40 text-[#e7e9ea] hover:border-[#536471]"
+                    }`}
+                  >
+                    <input
+                      type="color"
+                      aria-label="Color personalizado del banner"
+                      value={
+                        isValidHexColor(bannerColorDraft)
+                          ? bannerColorDraft
+                          : activeBanner.hexFallback
+                      }
+                      onChange={(e) => setBannerColorDraft(e.target.value)}
+                      className="h-4 w-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                    />
+                    <span>Personalizado</span>
+                  </label>
+                </div>
+              </div>
+
               <div className="flex items-center justify-between gap-3 rounded-xl border border-[#2f3336] bg-black/35 px-3 py-2.5">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-white">
@@ -1058,6 +1204,9 @@ export function ProfileClient({
                     setBioDraft(profile.bio ?? "");
                     setMoodEmojiDraft(profile.mood_emoji ?? "");
                     setMoodTextDraft(profile.mood_text ?? "");
+                    setBannerColorDraft(
+                      profile.banner_color || DEFAULT_BANNER_COLOR
+                    );
                     setNotifyFollowedDraft(profile.notify_followed_posts);
                   }}
                   className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-[#e7e9ea] hover:bg-white/10"

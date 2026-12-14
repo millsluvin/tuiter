@@ -328,3 +328,121 @@ export function getProfileDisplayName(profile: {
 }): string {
   return profile.display_name?.trim() || profile.username;
 }
+
+export const DEFAULT_BANNER_COLOR = "blue";
+
+export interface ProfileBannerPreset {
+  key: string;
+  label: string;
+  hex: string;
+  gradientClass: string;
+  swatchClass: string;
+}
+
+export const PROFILE_BANNER_PRESETS: ProfileBannerPreset[] = [
+  {
+    key: "blue",
+    label: "Azul eléctrico",
+    hex: "#1d9bf0",
+    gradientClass:
+      "bg-gradient-to-r from-[#0b192c] via-[#132f54] to-[#1d9bf0]/40",
+    swatchClass: "bg-[#1d9bf0]",
+  },
+  {
+    key: "purple",
+    label: "Morado neón",
+    hex: "#9333ea",
+    gradientClass:
+      "bg-gradient-to-r from-[#140a24] via-[#2b124c] to-[#9333ea]/50",
+    swatchClass: "bg-purple-500",
+  },
+  {
+    key: "crimson",
+    label: "Rojo navideño",
+    hex: "#ef4444",
+    gradientClass:
+      "bg-gradient-to-r from-[#22090c] via-[#4c1218] to-[#ef4444]/50",
+    swatchClass: "bg-red-500",
+  },
+  {
+    key: "emerald",
+    label: "Esmeralda",
+    hex: "#10b981",
+    gradientClass:
+      "bg-gradient-to-r from-[#061c15] via-[#0d3b2c] to-[#10b981]/50",
+    swatchClass: "bg-emerald-500",
+  },
+  {
+    key: "amber",
+    label: "Ámbar cálido",
+    hex: "#f59e0b",
+    gradientClass:
+      "bg-gradient-to-r from-[#1f1406] via-[#452a0a] to-[#f59e0b]/50",
+    swatchClass: "bg-amber-500",
+  },
+  {
+    key: "pink",
+    label: "Rosa fucsia",
+    hex: "#ec4899",
+    gradientClass:
+      "bg-gradient-to-r from-[#220918] via-[#4a1232] to-[#ec4899]/50",
+    swatchClass: "bg-pink-500",
+  },
+  {
+    key: "cyan",
+    label: "Cian ártico",
+    hex: "#06b6d4",
+    gradientClass:
+      "bg-gradient-to-r from-[#071b21] via-[#0e3a47] to-[#06b6d4]/50",
+    swatchClass: "bg-cyan-500",
+  },
+  {
+    key: "obsidian",
+    label: "Grafito oscuro",
+    hex: "#52525b",
+    gradientClass:
+      "bg-gradient-to-r from-[#090b0f] via-[#1b2029] to-[#3f4654]/60",
+    swatchClass: "bg-zinc-600",
+  },
+];
+
+export function isValidHexColor(value: string): boolean {
+  return /^#[0-9a-fA-F]{6}$/.test(value.trim());
+}
+
+export function getProfileBannerPresentation(
+  bannerColor: string | null | undefined
+): {
+  className: string;
+  style?: { backgroundImage: string };
+  label: string;
+  hexFallback: string;
+} {
+  const normalized = (bannerColor ?? "").trim();
+  const preset = PROFILE_BANNER_PRESETS.find((item) => item.key === normalized);
+  if (preset) {
+    return {
+      className: preset.gradientClass,
+      label: preset.label,
+      hexFallback: preset.hex,
+    };
+  }
+
+  if (isValidHexColor(normalized)) {
+    return {
+      className: "",
+      style: {
+        backgroundImage: `linear-gradient(105deg, #090b10 0%, ${normalized}70 55%, ${normalized}cc 100%)`,
+      },
+      label: `Personalizado (${normalized.toUpperCase()})`,
+      hexFallback: normalized,
+    };
+  }
+
+  const fallback = PROFILE_BANNER_PRESETS[0];
+  return {
+    className: fallback.gradientClass,
+    label: fallback.label,
+    hexFallback: fallback.hex,
+  };
+}

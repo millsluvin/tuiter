@@ -6,6 +6,7 @@ export interface Profile {
   bio: string;
   mood_emoji: string;
   mood_text: string;
+  banner_color: string;
   pinned_post_id: string | null;
   notify_followed_posts: boolean;
   created_at: string;
@@ -20,6 +21,7 @@ export const ANONYMOUS_PROFILE: Profile = {
   bio: "",
   mood_emoji: "",
   mood_text: "",
+  banner_color: "blue",
   pinned_post_id: null,
   notify_followed_posts: false,
   created_at: "",
@@ -208,6 +210,7 @@ export const PROFILE_SELECT_FIELDS = `
   bio,
   mood_emoji,
   mood_text,
+  banner_color,
   pinned_post_id,
   notify_followed_posts,
   created_at
@@ -344,6 +347,7 @@ interface RawProfileInput {
   bio?: unknown;
   mood_emoji?: unknown;
   mood_text?: unknown;
+  banner_color?: unknown;
   pinned_post_id?: unknown;
   notify_followed_posts?: unknown;
   created_at?: unknown;
@@ -521,6 +525,7 @@ export function normalizeProfile(
     bio: asString(item?.bio, ""),
     mood_emoji: asString(item?.mood_emoji, ""),
     mood_text: asString(item?.mood_text, ""),
+    banner_color: asString(item?.banner_color, "blue") || "blue",
     pinned_post_id: asNullableString(item?.pinned_post_id),
     notify_followed_posts:
       typeof item?.notify_followed_posts === "boolean"
