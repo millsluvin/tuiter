@@ -904,16 +904,16 @@ export function PostDetailClient({
         </div>
 
         <div className="flex items-center justify-between pt-2 text-[#71767b]">
-          <div className="inline-flex items-center gap-1.5 text-sm">
+          <div className="inline-flex h-9 items-center gap-1.5 text-sm leading-none">
             <MessageCircle className="h-5 w-5" />
             <span className="tabular-nums">{replies.length}</span>
           </div>
 
-          <div ref={rtMenuRef} className="relative">
+          <div ref={rtMenuRef} className="relative flex items-center">
             <button
               type="button"
               onClick={() => setRtMenuOpen((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm transition ${
+              className={`inline-flex h-9 items-center gap-1.5 rounded-full px-2 text-sm leading-none transition ${
                 hasRetweeted
                   ? "text-emerald-400 hover:bg-emerald-500/10"
                   : "hover:bg-emerald-500/10 hover:text-emerald-400"
@@ -967,7 +967,7 @@ export function PostDetailClient({
             type="button"
             onClick={handleToggleLike}
             aria-label={hasLiked ? "Quitar me gusta" : "Dar me gusta"}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm transition ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full px-2 text-sm leading-none transition ${
               hasLiked
                 ? "text-rose-500 hover:bg-rose-500/10"
                 : "hover:bg-rose-500/10 hover:text-rose-500"
@@ -985,13 +985,13 @@ export function PostDetailClient({
             type="button"
             onClick={handleToggleSalseo}
             title="Detector de salseo / indirecta"
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm transition ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-sm leading-none transition ${
               hasSalseo
                 ? "bg-amber-500/15 font-semibold text-amber-300"
                 : "hover:bg-amber-500/10 hover:text-amber-300"
             }`}
           >
-            <span>👀</span>
+            <span className="leading-none">👀</span>
             <span className="tabular-nums">{post.salseo_reactions.length}</span>
           </button>
 
@@ -1003,7 +1003,7 @@ export function PostDetailClient({
                 ? "Quitar de guardados"
                 : "Guardar en favoritos"
             }
-            className={`rounded-full p-2 transition ${
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition ${
               post.is_bookmarked
                 ? "text-[#1d9bf0] hover:bg-[#1d9bf0]/10"
                 : "hover:bg-[#1d9bf0]/10 hover:text-[#1d9bf0]"

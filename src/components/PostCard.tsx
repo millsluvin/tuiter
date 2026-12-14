@@ -470,17 +470,17 @@ export function PostCard({
             <Link
               href={`/post/${post.id}`}
               onClick={(e) => e.stopPropagation()}
-              className="group inline-flex items-center gap-1 text-xs transition hover:text-[#1d9bf0]"
+              className="group inline-flex h-8 items-center gap-1 text-xs leading-none transition hover:text-[#1d9bf0]"
               aria-label={`Ver respuestas (${post.reply_count})`}
             >
-              <span className="rounded-full p-1.5 transition group-hover:bg-[#1d9bf0]/10">
+              <span className="inline-flex items-center justify-center rounded-full p-1.5 transition group-hover:bg-[#1d9bf0]/10">
                 <MessageCircle className="h-4 w-4" />
               </span>
               <span className="tabular-nums">{post.reply_count}</span>
             </Link>
 
             {/* Retuit / Citar */}
-            <div ref={rtMenuRef} className="relative">
+            <div ref={rtMenuRef} className="relative flex items-center">
               <button
                 type="button"
                 onClick={(e) => {
@@ -492,11 +492,11 @@ export function PostCard({
                   }
                 }}
                 aria-label={`Retuitear o citar (${post.retweets.length})`}
-                className={`group inline-flex items-center gap-1 text-xs transition ${
+                className={`group inline-flex h-8 items-center gap-1 text-xs leading-none transition ${
                   hasRetweeted ? "text-emerald-400" : "hover:text-emerald-400"
                 }`}
               >
-                <span className="rounded-full p-1.5 transition group-hover:bg-emerald-500/10">
+                <span className="inline-flex items-center justify-center rounded-full p-1.5 transition group-hover:bg-emerald-500/10">
                   <Repeat2 className="h-4 w-4" />
                 </span>
                 <span className="tabular-nums">{post.retweets.length}</span>
@@ -547,11 +547,11 @@ export function PostCard({
                 onToggleLike(post);
               }}
               aria-label={hasLiked ? "Quitar me gusta" : "Dar me gusta"}
-              className={`group inline-flex items-center gap-1 text-xs transition ${
+              className={`group inline-flex h-8 items-center gap-1 text-xs leading-none transition ${
                 hasLiked ? "text-rose-500" : "hover:text-rose-500"
               }`}
             >
-              <span className="rounded-full p-1.5 transition group-hover:bg-rose-500/10">
+              <span className="inline-flex items-center justify-center rounded-full p-1.5 transition group-hover:bg-rose-500/10">
                 <Heart
                   className={`h-4 w-4 transition ${
                     hasLiked ? "fill-rose-500 text-rose-500" : ""
@@ -570,7 +570,7 @@ export function PostCard({
               }}
               title="Detector de salseo / indirecta"
               aria-label={`Marcar salseo (${post.salseo_reactions.length})`}
-              className={`group inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs transition ${
+              className={`group inline-flex h-8 items-center gap-1 rounded-full px-2 text-xs leading-none transition ${
                 hasSalseo
                   ? "bg-amber-500/15 font-semibold text-amber-300"
                   : "hover:bg-amber-500/10 hover:text-amber-300"
@@ -599,7 +599,7 @@ export function PostCard({
                   ? "Quitar de guardados"
                   : "Guardar en favoritos"
               }
-              className={`rounded-full p-1.5 transition ${
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition ${
                 post.is_bookmarked
                   ? "text-[#1d9bf0] hover:bg-[#1d9bf0]/10"
                   : "hover:bg-[#1d9bf0]/10 hover:text-[#1d9bf0]"
