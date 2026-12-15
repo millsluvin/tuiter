@@ -207,7 +207,11 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-[#000000] text-[#e7e9ea]">
-      <div className="mx-auto flex max-w-[1260px] justify-center">
+      <div
+        className={`mx-auto flex ${
+          isChat ? "max-w-[1440px] justify-start" : "max-w-[1260px] justify-center"
+        }`}
+      >
         {/* Barra lateral izquierda (Desktop / Tablet) */}
         <aside className="sticky top-0 hidden h-screen w-[76px] shrink-0 flex-col justify-between px-2 py-4 md:flex xl:w-[260px] xl:px-4">
           <div className="flex flex-col items-center gap-2 xl:items-stretch">
@@ -374,15 +378,18 @@ export function AppShell({
 
         {/* Columna central */}
         <main
-          className={`min-h-screen w-full max-w-none border-x-0 bg-[#000000] md:max-w-[600px] md:border-x md:border-[#2f3336] ${
-            isChat ? "pb-0" : "pb-20 md:pb-0"
+          className={`min-h-screen w-full border-x-0 bg-[#000000] ${
+            isChat
+              ? "min-w-0 flex-1 pb-0 md:border-l md:border-[#2f3336]"
+              : "max-w-none pb-20 md:max-w-[600px] md:border-x md:border-[#2f3336] md:pb-0"
           }`}
         >
           {children}
         </main>
 
-        {/* Barra lateral derecha (Desktop XL) */}
-        <aside className="sticky top-0 hidden h-screen w-[320px] shrink-0 flex-col gap-4 overflow-y-auto px-5 py-4 xl:flex">
+        {/* Barra lateral derecha (Desktop XL) - oculta en Chat para layout ancho */}
+        {!isChat && (
+          <aside className="sticky top-0 hidden h-screen w-[320px] shrink-0 flex-col gap-4 overflow-y-auto px-5 py-4 xl:flex">
           <div className="rounded-2xl border border-[#2f3336] bg-[#16181c] p-4">
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
@@ -460,6 +467,7 @@ export function AppShell({
             )}
           </div>
         </aside>
+        )}
       </div>
 
       {/* Navegación inferior fija para móvil */}

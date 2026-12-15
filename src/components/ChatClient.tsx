@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import {
   ArrowDown,
+  ArrowLeft,
   BarChart3,
   Check,
   CornerDownRight,
@@ -54,6 +55,7 @@ interface ChatClientProps {
   initialMessages: ChatMessageWithMeta[];
   currentProfile: Profile | null;
   embedded?: boolean;
+  onBackMobile?: () => void;
 }
 
 interface TypingPayload {
@@ -82,6 +84,7 @@ export function ChatClient({
   initialMessages,
   currentProfile,
   embedded = false,
+  onBackMobile,
 }: ChatClientProps) {
   const [messages, setMessages] =
     useState<ChatMessageWithMeta[]>(initialMessages);
@@ -851,10 +854,20 @@ export function ChatClient({
       <header className="shrink-0 border-b border-[#2f3336] bg-[#000000]/90 backdrop-blur-md">
         <div className="flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
+            {onBackMobile && (
+              <button
+                type="button"
+                onClick={onBackMobile}
+                aria-label="Volver a la lista de chats"
+                className="touch-manipulation rounded-full p-2 text-[#e7e9ea] transition hover:bg-[#16181c] md:hidden"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+            )}
             <MessagesSquare className="h-5 w-5 text-[#1d9bf0]" />
             <div>
               <h1 className="text-lg font-extrabold tracking-tight text-white">
-                Chat
+                Chat general
               </h1>
               <p className="text-xs text-[#71767b]">
                 Sala de la comunidad en directo

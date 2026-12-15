@@ -5,18 +5,29 @@ import { useRouter } from "next/navigation";
 import {
   AtSign,
   Bell,
+  Check,
   CheckCheck,
   Eye,
+  Globe,
   Heart,
+  Loader2,
+  Lock,
   MessageCircle,
   NotebookPen,
   Quote,
   Repeat2,
   Sparkles,
   UserPlus,
+  Users,
   VenetianMask,
+  X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  acceptGroupInvite,
+  declineGroupInvite,
+  getGroupColorMeta,
+} from "@/lib/group-actions";
 import { formatRelativeTime, getProfileDisplayName } from "@/lib/utils";
 import {
   NOTIFICATION_SELECT_FIELDS,
@@ -77,6 +88,10 @@ const NOTIFICATION_COPY: Record<
     text: "publicó un nuevo post",
     iconBg: "bg-[#1d9bf0]/15 text-[#1d9bf0]",
   },
+  group_invite: {
+    text: "te invitó a unirte a un grupo",
+    iconBg: "bg-[#1d9bf0]/15 text-[#1d9bf0]",
+  },
 };
 
 function NotificationIcon({ type }: { type: NotificationType }) {
@@ -101,6 +116,8 @@ function NotificationIcon({ type }: { type: NotificationType }) {
       return <VenetianMask className="h-4 w-4" />;
     case "new_post":
       return <Sparkles className="h-4 w-4" />;
+    case "group_invite":
+      return <Users className="h-4 w-4" />;
   }
 }
 
@@ -113,6 +130,8 @@ export function NotificationsClient({
     useState<NotificationWithActor[]>(initialNotifications);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [markingAll, setMarkingAll] = useState(false);
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
+  const [inviteFeedback, setInviteFeedback] = useState<string | null>(null);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -212,9 +231,94 @@ export function NotificationsClient({
       return;
     }
 
+    if (
+      notification.type === "group_invite" &&
+      notification.group_id &&
+      notification.group_invite?.status === "accepted"
+    ) {
+      router.push(`/chat?group=${notification.group_id}`);
+      return;
+    }
+
     if (notification.actor_id) {
       router.push(`/profile/${notification.actor_id}`);
     }
+  }
+
+  async function handleAcceptInviteNotification(
+    notification: NotificationWithActor
+  ) {
+    const inviteId = notification.invite_id ?? notification.group_invite?.id;
+    const groupId = notification.group_id ?? notification.group?.id;
+    if (!inviteId || !groupId || busyInviteId) return;
+
+    setBusyInviteId(inviteId);
+    setInviteFeedback(null);
+
+    const supabase = createClient();
+    const { error } = await acceptGroupInvite({
+      supabase,
+      inviteId,
+      groupId,
+      currentUserId: currentProfile.id,
+    });
+
+    setBusyInviteId(null);
+
+    if (error) {
+      setInviteFeedback(error);
+      return;
+    }
+
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.id === notification.id
+          ? {
+              ...n,
+              is_read: true,
+              group_invite: { id: inviteId, status: "accepted" },
+            }
+          : n
+      )
+    );
+
+    router.push(`/chat?group=${groupId}`);
+  }
+
+  async function handleDeclineInviteNotification(
+    notification: NotificationWithActor
+  ) {
+    const inviteId = notification.invite_id ?? notification.group_invite?.id;
+    if (!inviteId || busyInviteId) return;
+
+    setBusyInviteId(inviteId);
+    setInviteFeedback(null);
+
+    const supabase = createClient();
+    const { error } = await declineGroupInvite({
+      supabase,
+      inviteId,
+      currentUserId: currentProfile.id,
+    });
+
+    setBusyInviteId(null);
+
+    if (error) {
+      setInviteFeedback(error);
+      return;
+    }
+
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.id === notification.id
+          ? {
+              ...n,
+              is_read: true,
+              group_invite: { id: inviteId, status: "declined" },
+            }
+          : n
+      )
+    );
   }
 
   const visibleNotifications =
@@ -278,6 +382,12 @@ export function NotificationsClient({
         </div>
       </header>
 
+      {inviteFeedback && (
+        <div className="border-b border-[#2f3336] bg-red-500/10 px-4 py-2.5 text-xs text-red-400">
+          {inviteFeedback}
+        </div>
+      )}
+
       {visibleNotifications.length === 0 ? (
         <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#16181c] text-[#1d9bf0]">
@@ -300,6 +410,155 @@ export function NotificationsClient({
               ? getProfileDisplayName(item.actor)
               : "Alguien anónimo";
             const meta = NOTIFICATION_COPY[item.type];
+
+            if (item.type === "group_invite") {
+              const group = item.group;
+              const inviteStatus = item.group_invite?.status ?? "pending";
+              const inviteId = item.invite_id ?? item.group_invite?.id ?? null;
+              const groupId = item.group_id ?? group?.id ?? null;
+              const isBusy = inviteId !== null && busyInviteId === inviteId;
+              const colorMeta = getGroupColorMeta(group?.color ?? "blue");
+
+              return (
+                <div
+                  key={item.id}
+                  className={`flex w-full items-start gap-3 border-b border-[#2f3336] px-4 py-3.5 text-left transition ${
+                    item.is_read ? "" : "bg-[#1d9bf0]/[0.05]"
+                  }`}
+                >
+                  <div
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${meta.iconBg}`}
+                  >
+                    <NotificationIcon type={item.type} />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {item.actor && (
+                          <Avatar
+                            src={item.actor.avatar_url}
+                            alt={actorName}
+                            size="sm"
+                          />
+                        )}
+                        <span className="text-xs text-[#71767b]">
+                          {formatRelativeTime(item.created_at)}
+                        </span>
+                      </div>
+                      {!item.is_read && (
+                        <span
+                          title="Sin leer"
+                          className="h-2 w-2 shrink-0 rounded-full bg-[#1d9bf0]"
+                        />
+                      )}
+                    </div>
+
+                    <p className="mt-1.5 text-sm text-[#e7e9ea]">
+                      <span className="font-bold text-white">{actorName}</span>{" "}
+                      {item.actor && (
+                        <span className="text-[#71767b]">
+                          @{item.actor.username}{" "}
+                        </span>
+                      )}
+                      {meta.text}
+                    </p>
+
+                    {group ? (
+                      <div className="mt-2.5 rounded-2xl border border-[#2f3336] bg-[#16181c]/70 p-3">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-lg ${colorMeta.badgeBgClass} ${colorMeta.badgeBorderClass}`}
+                          >
+                            {group.emoji}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="truncate text-sm font-bold text-white">
+                                {group.name}
+                              </p>
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[#2f3336] bg-[#000000]/70 px-2 py-0.5 text-[10px] font-semibold text-[#e7e9ea]">
+                                {group.is_private ? (
+                                  <>
+                                    <Lock className="h-2.5 w-2.5 text-[#71767b]" />
+                                    Privado
+                                  </>
+                                ) : (
+                                  <>
+                                    <Globe className="h-2.5 w-2.5 text-[#1d9bf0]" />
+                                    Público
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                            {group.description && (
+                              <p className="mt-0.5 line-clamp-1 text-xs text-[#71767b]">
+                                {group.description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {inviteStatus === "pending" && inviteId && groupId ? (
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleAcceptInviteNotification(item)
+                              }
+                              disabled={isBusy}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-[#1d9bf0] px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#1a8cd8] disabled:opacity-50"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                              <span>Aceptar y entrar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDeclineInviteNotification(item)
+                              }
+                              disabled={isBusy}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] px-3.5 py-1.5 text-xs font-semibold text-[#e7e9ea] transition hover:bg-[#16181c] disabled:opacity-50"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>Rechazar</span>
+                            </button>
+                          </div>
+                        ) : inviteStatus === "accepted" && groupId ? (
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                              <Check className="h-3.5 w-3.5" />
+                              Invitación aceptada
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                router.push(`/chat?group=${groupId}`)
+                              }
+                              className="rounded-full border border-[#1d9bf0]/40 bg-[#1d9bf0]/15 px-3 py-1 text-xs font-bold text-[#1d9bf0] transition hover:bg-[#1d9bf0] hover:text-white"
+                            >
+                              Abrir grupo
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="mt-2.5 text-xs font-medium text-[#71767b]">
+                            Invitación rechazada
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-[#71767b]">
+                        Este grupo ya no está disponible.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            }
 
             return (
               <button

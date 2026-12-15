@@ -304,7 +304,7 @@ begin
 
   alter table public.notifications
     add constraint notifications_type_check check (
-      type in ('like', 'reply', 'retweet', 'quote', 'follow', 'eyes', 'wall_note', 'mention', 'anon_question', 'new_post')
+      type in ('like', 'reply', 'retweet', 'quote', 'follow', 'eyes', 'wall_note', 'mention', 'anon_question', 'new_post', 'group_invite')
     );
 end;
 $$;
@@ -411,6 +411,60 @@ create table if not exists public.real_moment_comments (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.chat_groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (
+    char_length(trim(name)) >= 2
+    and char_length(name) <= 50
+  ),
+  description text not null default '' check (char_length(description) <= 160),
+  emoji text not null default '💬' check (char_length(emoji) <= 16),
+  color text not null default 'blue' check (
+    color in ('blue', 'purple', 'emerald', 'rose', 'amber', 'cyan', 'crimson', 'slate')
+  ),
+  is_private boolean not null default false,
+  created_by uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.chat_group_members (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.chat_groups(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  role text not null default 'member' check (role in ('owner', 'member')),
+  joined_at timestamptz not null default now(),
+  unique (group_id, user_id)
+);
+
+create table if not exists public.chat_group_messages (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.chat_groups(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  content text not null check (
+    char_length(trim(content)) > 0
+    and char_length(content) <= 1000
+  ),
+  reply_to_id uuid references public.chat_group_messages(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.chat_group_invites (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.chat_groups(id) on delete cascade,
+  inviter_id uuid not null references public.profiles(id) on delete cascade,
+  invitee_id uuid not null references public.profiles(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'declined')),
+  created_at timestamptz not null default now(),
+  responded_at timestamptz
+);
+
+alter table public.notifications
+  add column if not exists group_id uuid references public.chat_groups(id) on delete cascade;
+
+alter table public.notifications
+  add column if not exists invite_id uuid references public.chat_group_invites(id) on delete cascade;
+
 -- 2. Índices para rendimiento
 -- ----------------------------------------------------------------------------
 
@@ -447,6 +501,19 @@ create index if not exists idx_real_moments_date_created on public.real_moments 
 create index if not exists idx_real_moments_user_date on public.real_moments (user_id, moment_date desc);
 create index if not exists idx_real_moment_reactions_moment_id on public.real_moment_reactions (moment_id);
 create index if not exists idx_real_moment_comments_moment_created on public.real_moment_comments (moment_id, created_at asc);
+create index if not exists idx_chat_groups_updated_at on public.chat_groups (updated_at desc);
+create index if not exists idx_chat_groups_is_private on public.chat_groups (is_private, updated_at desc);
+create index if not exists idx_chat_group_members_group_id on public.chat_group_members (group_id);
+create index if not exists idx_chat_group_members_user_id on public.chat_group_members (user_id);
+create index if not exists idx_chat_group_messages_group_created on public.chat_group_messages (group_id, created_at desc);
+create index if not exists idx_chat_group_messages_reply_to_id on public.chat_group_messages (reply_to_id);
+create index if not exists idx_chat_group_invites_invitee_status on public.chat_group_invites (invitee_id, status, created_at desc);
+create index if not exists idx_chat_group_invites_group_id on public.chat_group_invites (group_id);
+create unique index if not exists idx_chat_group_invites_pending_unique
+  on public.chat_group_invites (group_id, invitee_id)
+  where status = 'pending';
+create index if not exists idx_notifications_group_id on public.notifications (group_id);
+create index if not exists idx_notifications_invite_id on public.notifications (invite_id);
 
 -- 3. Sincronización automática de usuario de Discord -> public.profiles
 -- ----------------------------------------------------------------------------
@@ -537,6 +604,78 @@ alter table public.dm_messages enable row level security;
 alter table public.real_moments enable row level security;
 alter table public.real_moment_reactions enable row level security;
 alter table public.real_moment_comments enable row level security;
+alter table public.chat_groups enable row level security;
+alter table public.chat_group_members enable row level security;
+alter table public.chat_group_messages enable row level security;
+alter table public.chat_group_invites enable row level security;
+
+-- Funciones auxiliares SECURITY DEFINER para políticas RLS de grupos sin recursión
+create or replace function public.is_chat_group_member(gid uuid, uid uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.chat_group_members
+    where group_id = gid
+      and user_id = uid
+  );
+$$;
+
+create or replace function public.is_chat_group_public(gid uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.chat_groups
+    where id = gid
+      and is_private = false
+  );
+$$;
+
+create or replace function public.has_pending_group_invite(gid uuid, uid uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.chat_group_invites
+    where group_id = gid
+      and invitee_id = uid
+      and status = 'pending'
+  );
+$$;
+
+create or replace function public.is_chat_group_owner(gid uuid, uid uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.chat_groups
+    where id = gid
+      and created_by = uid
+  ) or exists (
+    select 1
+    from public.chat_group_members
+    where group_id = gid
+      and user_id = uid
+      and role = 'owner'
+  );
+$$;
 
 -- Políticas de profiles
 drop policy if exists "Perfiles visibles para todos" on public.profiles;
@@ -1035,6 +1174,224 @@ create trigger trg_dm_messages_touch_conversation
   after insert on public.dm_messages
   for each row
   execute function public.touch_dm_conversation_on_message();
+
+-- Políticas de Grupos de Chat (chat_groups, chat_group_members, chat_group_messages, chat_group_invites)
+grant select on table public.chat_groups to anon;
+grant select, insert, update, delete on table public.chat_groups to authenticated;
+grant all on table public.chat_groups to service_role;
+
+drop policy if exists "Grupos visibles según privacidad, membresía o invitación" on public.chat_groups;
+create policy "Grupos visibles según privacidad, membresía o invitación"
+  on public.chat_groups
+  for select
+  using (
+    not is_private
+    or created_by = auth.uid()
+    or public.is_chat_group_member(id, auth.uid())
+    or public.has_pending_group_invite(id, auth.uid())
+  );
+
+drop policy if exists "Usuarios autenticados crean grupos" on public.chat_groups;
+create policy "Usuarios autenticados crean grupos"
+  on public.chat_groups
+  for insert
+  to authenticated
+  with check (auth.uid() = created_by);
+
+drop policy if exists "Propietarios editan su grupo" on public.chat_groups;
+create policy "Propietarios editan su grupo"
+  on public.chat_groups
+  for update
+  to authenticated
+  using (auth.uid() = created_by or public.is_chat_group_owner(id, auth.uid()))
+  with check (auth.uid() = created_by or public.is_chat_group_owner(id, auth.uid()));
+
+drop policy if exists "Creadores borran su grupo" on public.chat_groups;
+create policy "Creadores borran su grupo"
+  on public.chat_groups
+  for delete
+  to authenticated
+  using (auth.uid() = created_by);
+
+grant select, insert, delete on table public.chat_group_members to authenticated;
+grant all on table public.chat_group_members to service_role;
+
+drop policy if exists "Miembros visibles en grupos accesibles" on public.chat_group_members;
+create policy "Miembros visibles en grupos accesibles"
+  on public.chat_group_members
+  for select
+  to authenticated
+  using (
+    public.is_chat_group_public(group_id)
+    or public.is_chat_group_member(group_id, auth.uid())
+    or public.has_pending_group_invite(group_id, auth.uid())
+  );
+
+drop policy if exists "Unirse a grupo público o aceptar invitación" on public.chat_group_members;
+create policy "Unirse a grupo público o aceptar invitación"
+  on public.chat_group_members
+  for insert
+  to authenticated
+  with check (
+    auth.uid() = user_id
+    and (
+      public.is_chat_group_public(group_id)
+      or public.has_pending_group_invite(group_id, auth.uid())
+      or public.is_chat_group_owner(group_id, auth.uid())
+    )
+  );
+
+drop policy if exists "Salir o expulsar de un grupo" on public.chat_group_members;
+create policy "Salir o expulsar de un grupo"
+  on public.chat_group_members
+  for delete
+  to authenticated
+  using (
+    auth.uid() = user_id
+    or public.is_chat_group_owner(group_id, auth.uid())
+  );
+
+grant select, insert, delete on table public.chat_group_messages to authenticated;
+grant all on table public.chat_group_messages to service_role;
+
+drop policy if exists "Mensajes visibles en grupos públicos o para miembros" on public.chat_group_messages;
+create policy "Mensajes visibles en grupos públicos o para miembros"
+  on public.chat_group_messages
+  for select
+  to authenticated
+  using (
+    public.is_chat_group_public(group_id)
+    or public.is_chat_group_member(group_id, auth.uid())
+  );
+
+drop policy if exists "Solo miembros envían mensajes al grupo" on public.chat_group_messages;
+create policy "Solo miembros envían mensajes al grupo"
+  on public.chat_group_messages
+  for insert
+  to authenticated
+  with check (
+    auth.uid() = user_id
+    and public.is_chat_group_member(group_id, auth.uid())
+  );
+
+drop policy if exists "Autores o propietarios borran mensajes de grupo" on public.chat_group_messages;
+create policy "Autores o propietarios borran mensajes de grupo"
+  on public.chat_group_messages
+  for delete
+  to authenticated
+  using (
+    auth.uid() = user_id
+    or public.is_chat_group_owner(group_id, auth.uid())
+  );
+
+grant select, insert, update, delete on table public.chat_group_invites to authenticated;
+grant all on table public.chat_group_invites to service_role;
+
+drop policy if exists "Ver invitaciones propias o del grupo" on public.chat_group_invites;
+create policy "Ver invitaciones propias o del grupo"
+  on public.chat_group_invites
+  for select
+  to authenticated
+  using (
+    auth.uid() = invitee_id
+    or auth.uid() = inviter_id
+    or public.is_chat_group_member(group_id, auth.uid())
+  );
+
+drop policy if exists "Miembros invitan a otros usuarios al grupo" on public.chat_group_invites;
+create policy "Miembros invitan a otros usuarios al grupo"
+  on public.chat_group_invites
+  for insert
+  to authenticated
+  with check (
+    auth.uid() = inviter_id
+    and inviter_id <> invitee_id
+    and (
+      public.is_chat_group_member(group_id, auth.uid())
+      or public.is_chat_group_owner(group_id, auth.uid())
+    )
+  );
+
+drop policy if exists "Invitado responde a su invitación" on public.chat_group_invites;
+create policy "Invitado responde a su invitación"
+  on public.chat_group_invites
+  for update
+  to authenticated
+  using (auth.uid() = invitee_id)
+  with check (auth.uid() = invitee_id);
+
+drop policy if exists "Cancelar o borrar invitaciones de grupo" on public.chat_group_invites;
+create policy "Cancelar o borrar invitaciones de grupo"
+  on public.chat_group_invites
+  for delete
+  to authenticated
+  using (
+    auth.uid() = inviter_id
+    or auth.uid() = invitee_id
+    or public.is_chat_group_owner(group_id, auth.uid())
+  );
+
+-- Triggers automáticos para grupos de chat e invitaciones
+create or replace function public.add_creator_as_chat_group_owner()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.chat_group_members (group_id, user_id, role)
+  values (new.id, new.created_by, 'owner')
+  on conflict (group_id, user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_chat_group_add_creator on public.chat_groups;
+create trigger trg_chat_group_add_creator
+  after insert on public.chat_groups
+  for each row
+  execute function public.add_creator_as_chat_group_owner();
+
+create or replace function public.touch_chat_group_on_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.chat_groups
+    set updated_at = new.created_at
+    where id = new.group_id;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_chat_group_messages_touch on public.chat_group_messages;
+create trigger trg_chat_group_messages_touch
+  after insert on public.chat_group_messages
+  for each row
+  execute function public.touch_chat_group_on_message();
+
+create or replace function public.notify_on_group_invite()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.invitee_id <> new.inviter_id then
+    insert into public.notifications (user_id, actor_id, type, post_id, group_id, invite_id)
+    values (new.invitee_id, new.inviter_id, 'group_invite', null, new.group_id, new.id);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_notify_on_group_invite on public.chat_group_invites;
+create trigger trg_notify_on_group_invite
+  after insert on public.chat_group_invites
+  for each row
+  execute function public.notify_on_group_invite();
 
 -- Políticas de Tuiter Real (real_moments, real_moment_reactions, real_moment_comments)
 grant select on table public.real_moments to anon;
@@ -1550,6 +1907,10 @@ alter table public.dm_messages replica identity full;
 alter table public.real_moments replica identity full;
 alter table public.real_moment_reactions replica identity full;
 alter table public.real_moment_comments replica identity full;
+alter table public.chat_groups replica identity full;
+alter table public.chat_group_members replica identity full;
+alter table public.chat_group_messages replica identity full;
+alter table public.chat_group_invites replica identity full;
 
 do $$
 declare
@@ -1573,7 +1934,11 @@ declare
     'dm_messages',
     'real_moments',
     'real_moment_reactions',
-    'real_moment_comments'
+    'real_moment_comments',
+    'chat_groups',
+    'chat_group_members',
+    'chat_group_messages',
+    'chat_group_invites'
   ];
 begin
   foreach tbl in array realtime_tables

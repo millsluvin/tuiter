@@ -251,7 +251,90 @@ export type NotificationType =
   | "wall_note"
   | "mention"
   | "anon_question"
-  | "new_post";
+  | "new_post"
+  | "group_invite";
+
+export type ChatGroupColor =
+  | "blue"
+  | "purple"
+  | "emerald"
+  | "rose"
+  | "amber"
+  | "cyan"
+  | "crimson"
+  | "slate";
+
+export type ChatGroupMemberRole = "owner" | "member";
+export type ChatGroupInviteStatus = "pending" | "accepted" | "declined";
+
+export interface ChatGroupSummary {
+  id: string;
+  name: string;
+  description: string;
+  emoji: string;
+  color: ChatGroupColor;
+  is_private: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatGroupMemberWithProfile {
+  id: string;
+  group_id: string;
+  user_id: string;
+  role: ChatGroupMemberRole;
+  joined_at: string;
+  profile: Profile;
+}
+
+export interface ChatGroupWithMeta extends ChatGroupSummary {
+  member_count: number;
+  is_member: boolean;
+  my_role: ChatGroupMemberRole | null;
+  members: ChatGroupMemberWithProfile[];
+  last_message: {
+    id: string;
+    user_id: string;
+    content: string;
+    created_at: string;
+    sender_name: string;
+  } | null;
+}
+
+export interface ChatGroupReplySummary {
+  id: string;
+  content: string;
+  author: Profile;
+}
+
+export interface ChatGroupMessageWithMeta {
+  id: string;
+  group_id: string;
+  user_id: string;
+  content: string;
+  reply_to_id: string | null;
+  reply_to: ChatGroupReplySummary | null;
+  created_at: string;
+  author: Profile;
+}
+
+export interface ChatGroupInviteWithMeta {
+  id: string;
+  group_id: string;
+  inviter_id: string;
+  invitee_id: string;
+  status: ChatGroupInviteStatus;
+  created_at: string;
+  responded_at: string | null;
+  group: ChatGroupSummary | null;
+  inviter: Profile;
+}
+
+export interface NotificationGroupInviteSummary {
+  id: string;
+  status: ChatGroupInviteStatus;
+}
 
 export interface NotificationWithActor {
   id: string;
@@ -259,10 +342,14 @@ export interface NotificationWithActor {
   actor_id: string | null;
   type: NotificationType;
   post_id: string | null;
+  group_id: string | null;
+  invite_id: string | null;
   is_read: boolean;
   created_at: string;
   actor: Profile | null;
   post_snippet: string | null;
+  group: ChatGroupSummary | null;
+  group_invite: NotificationGroupInviteSummary | null;
 }
 
 export const PROFILE_SELECT_FIELDS = `
@@ -362,6 +449,8 @@ export const NOTIFICATION_SELECT_FIELDS = `
   actor_id,
   type,
   post_id,
+  group_id,
+  invite_id,
   is_read,
   created_at,
   actor:profiles!actor_id (
@@ -371,6 +460,79 @@ export const NOTIFICATION_SELECT_FIELDS = `
     id,
     content,
     image_url
+  ),
+  group:chat_groups!group_id (
+    id,
+    name,
+    description,
+    emoji,
+    color,
+    is_private,
+    created_by,
+    created_at,
+    updated_at
+  ),
+  group_invite:chat_group_invites!invite_id (
+    id,
+    status
+  )
+`;
+
+export const CHAT_GROUP_SELECT_FIELDS = `
+  id,
+  name,
+  description,
+  emoji,
+  color,
+  is_private,
+  created_by,
+  created_at,
+  updated_at,
+  members:chat_group_members (
+    id,
+    group_id,
+    user_id,
+    role,
+    joined_at,
+    profile:profiles!user_id (
+      ${PROFILE_SELECT_FIELDS}
+    )
+  )
+`;
+
+export const CHAT_GROUP_MESSAGE_SELECT_FIELDS = `
+  id,
+  group_id,
+  user_id,
+  content,
+  reply_to_id,
+  created_at,
+  author:profiles!user_id (
+    ${PROFILE_SELECT_FIELDS}
+  )
+`;
+
+export const CHAT_GROUP_INVITE_SELECT_FIELDS = `
+  id,
+  group_id,
+  inviter_id,
+  invitee_id,
+  status,
+  created_at,
+  responded_at,
+  group:chat_groups!group_id (
+    id,
+    name,
+    description,
+    emoji,
+    color,
+    is_private,
+    created_by,
+    created_at,
+    updated_at
+  ),
+  inviter:profiles!inviter_id (
+    ${PROFILE_SELECT_FIELDS}
   )
 `;
 
@@ -565,18 +727,81 @@ export interface RawProfileCardRow {
   updated_at?: string | null;
 }
 
+export interface RawChatGroupInput {
+  id?: unknown;
+  name?: unknown;
+  description?: unknown;
+  emoji?: unknown;
+  color?: unknown;
+  is_private?: unknown;
+  created_by?: unknown;
+  created_at?: unknown;
+  updated_at?: unknown;
+}
+
+export interface RawChatGroupMemberInput {
+  id?: unknown;
+  group_id?: unknown;
+  user_id?: unknown;
+  role?: unknown;
+  joined_at?: unknown;
+  profile?: RawProfileInput | RawProfileInput[] | null;
+}
+
+export interface RawChatGroupRow {
+  id: string;
+  name: string;
+  description?: string | null;
+  emoji?: string | null;
+  color?: string | null;
+  is_private?: boolean | null;
+  created_by: string;
+  created_at: string;
+  updated_at?: string | null;
+  members?: RawChatGroupMemberInput[] | null;
+}
+
+export interface RawChatGroupMessageRow {
+  id: string;
+  group_id: string;
+  user_id: string;
+  content: string;
+  reply_to_id?: string | null;
+  created_at: string;
+  author: RawProfileInput | RawProfileInput[] | null;
+}
+
+export interface RawChatGroupInviteRow {
+  id: string;
+  group_id: string;
+  inviter_id: string;
+  invitee_id: string;
+  status: string;
+  created_at: string;
+  responded_at?: string | null;
+  group?: RawChatGroupInput | RawChatGroupInput[] | null;
+  inviter: RawProfileInput | RawProfileInput[] | null;
+}
+
 export interface RawNotificationRow {
   id: string;
   user_id: string;
   actor_id: string | null;
   type: NotificationType;
   post_id: string | null;
+  group_id?: string | null;
+  invite_id?: string | null;
   is_read: boolean;
   created_at: string;
   actor: RawProfileInput | RawProfileInput[] | null;
   post?:
     | { id?: unknown; content?: unknown; image_url?: unknown }
     | Array<{ id?: unknown; content?: unknown; image_url?: unknown }>
+    | null;
+  group?: RawChatGroupInput | RawChatGroupInput[] | null;
+  group_invite?:
+    | { id?: unknown; status?: unknown }
+    | Array<{ id?: unknown; status?: unknown }>
     | null;
 }
 
@@ -901,18 +1126,42 @@ export function normalizeNotificationRow(
   const actorObj = Array.isArray(row.actor) ? row.actor[0] : row.actor;
   const hasActor = Boolean(row.actor_id) && Boolean(actorObj);
 
+  const groupObj = Array.isArray(row.group) ? row.group[0] : row.group;
+  const inviteObj = Array.isArray(row.group_invite)
+    ? row.group_invite[0]
+    : row.group_invite;
+
+  const inviteStatusRaw = asString(inviteObj?.status, "pending");
+  const normalizedInviteStatus: ChatGroupInviteStatus =
+    inviteStatusRaw === "accepted" || inviteStatusRaw === "declined"
+      ? inviteStatusRaw
+      : "pending";
+
   return {
     id: row.id,
     user_id: row.user_id,
     actor_id: row.actor_id ?? null,
     type: row.type,
     post_id: row.post_id ?? null,
+    group_id: row.group_id ?? null,
+    invite_id: row.invite_id ?? null,
     is_read: Boolean(row.is_read),
     created_at: row.created_at,
     actor: hasActor
       ? normalizeProfile(actorObj, row.actor_id ?? "")
       : null,
     post_snippet: postSnippet,
+    group:
+      groupObj && typeof groupObj.id === "string"
+        ? normalizeChatGroupSummary(groupObj)
+        : null,
+    group_invite:
+      inviteObj && typeof inviteObj.id === "string"
+        ? {
+            id: inviteObj.id,
+            status: normalizedInviteStatus,
+          }
+        : null,
   };
 }
 
@@ -1093,5 +1342,126 @@ export function normalizeRealMomentRow(
     author: normalizeProfile(row.author, row.user_id),
     reactions,
     comments,
+  };
+}
+
+const VALID_GROUP_COLORS = new Set<ChatGroupColor>([
+  "blue",
+  "purple",
+  "emerald",
+  "rose",
+  "amber",
+  "cyan",
+  "crimson",
+  "slate",
+]);
+
+export function normalizeChatGroupColor(value: unknown): ChatGroupColor {
+  if (typeof value === "string" && VALID_GROUP_COLORS.has(value as ChatGroupColor)) {
+    return value as ChatGroupColor;
+  }
+  return "blue";
+}
+
+export function normalizeChatGroupSummary(
+  raw: RawChatGroupInput
+): ChatGroupSummary {
+  const createdAt = asString(raw.created_at, new Date().toISOString());
+  return {
+    id: asString(raw.id, ""),
+    name: asString(raw.name, "Grupo"),
+    description: asString(raw.description, ""),
+    emoji: asString(raw.emoji, "💬"),
+    color: normalizeChatGroupColor(raw.color),
+    is_private: Boolean(raw.is_private),
+    created_by: asString(raw.created_by, ""),
+    created_at: createdAt,
+    updated_at: asString(raw.updated_at, createdAt),
+  };
+}
+
+export function normalizeChatGroupRow(
+  row: RawChatGroupRow,
+  currentUserId: string | null = null,
+  lastMessage: ChatGroupWithMeta["last_message"] = null
+): ChatGroupWithMeta {
+  const rawMembers = Array.isArray(row.members) ? row.members : [];
+  const members: ChatGroupMemberWithProfile[] = rawMembers
+    .filter(
+      (m): m is RawChatGroupMemberInput & {
+        id: string;
+        group_id: string;
+        user_id: string;
+      } =>
+        typeof m?.id === "string" &&
+        typeof m?.group_id === "string" &&
+        typeof m?.user_id === "string"
+    )
+    .map((m) => ({
+      id: m.id,
+      group_id: m.group_id,
+      user_id: m.user_id,
+      role: m.role === "owner" ? ("owner" as const) : ("member" as const),
+      joined_at: asString(m.joined_at, row.created_at),
+      profile: normalizeProfile(m.profile, m.user_id),
+    }))
+    .sort((a, b) => {
+      if (a.role !== b.role) return a.role === "owner" ? -1 : 1;
+      return new Date(a.joined_at).getTime() - new Date(b.joined_at).getTime();
+    });
+
+  const currentMember = currentUserId
+    ? members.find((m) => m.user_id === currentUserId) ?? null
+    : null;
+
+  return {
+    ...normalizeChatGroupSummary(row),
+    member_count: members.length,
+    is_member: Boolean(currentMember),
+    my_role: currentMember?.role ?? null,
+    members,
+    last_message: lastMessage,
+  };
+}
+
+export function normalizeChatGroupMessageRow(
+  row: RawChatGroupMessageRow,
+  replyMap?: Map<string, ChatGroupReplySummary>
+): ChatGroupMessageWithMeta {
+  const replyToId = row.reply_to_id ?? null;
+  return {
+    id: row.id,
+    group_id: row.group_id,
+    user_id: row.user_id,
+    content: row.content,
+    reply_to_id: replyToId,
+    reply_to: replyToId && replyMap ? replyMap.get(replyToId) ?? null : null,
+    created_at: row.created_at,
+    author: normalizeProfile(row.author, row.user_id),
+  };
+}
+
+export function normalizeChatGroupInviteRow(
+  row: RawChatGroupInviteRow
+): ChatGroupInviteWithMeta {
+  const groupObj = Array.isArray(row.group) ? row.group[0] : row.group;
+  const status: ChatGroupInviteStatus =
+    row.status === "accepted" || row.status === "declined"
+      ? row.status
+      : "pending";
+
+  return {
+    id: row.id,
+    group_id: row.group_id,
+    inviter_id: row.inviter_id,
+    invitee_id: row.invitee_id,
+    status,
+    created_at: row.created_at,
+    responded_at: row.responded_at ?? null,
+    group:
+      groupObj && typeof groupObj.id === "string"
+        ? normalizeChatGroupSummary(groupObj)
+        : null,
+    inviter: normalizeProfile(row.inviter, row.inviter_id),
   };
 }

@@ -1,6 +1,10 @@
 import { getShellContext } from "@/lib/data";
 import { attachChatReplies } from "@/lib/chat-actions";
 import { fetchUserDmConversations } from "@/lib/dm-actions";
+import {
+  fetchPendingGroupInvites,
+  fetchVisibleChatGroups,
+} from "@/lib/group-actions";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/utils";
 import {
@@ -17,7 +21,7 @@ import { SetupRequired } from "@/components/SetupRequired";
 export const dynamic = "force-dynamic";
 
 interface ChatPageProps {
-  searchParams: Promise<{ tab?: string; user?: string }>;
+  searchParams: Promise<{ tab?: string; user?: string; group?: string }>;
 }
 
 export default async function ChatPage({ searchParams }: ChatPageProps) {
@@ -37,6 +41,10 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
   const initialTargetUserId =
     typeof resolvedSearch?.user === "string" && resolvedSearch.user.length > 0
       ? resolvedSearch.user
+      : null;
+  const initialGroupId =
+    typeof resolvedSearch?.group === "string" && resolvedSearch.group.length > 0
+      ? resolvedSearch.group
       : null;
 
   const [
@@ -68,10 +76,19 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
       normalizeChatMessageRow(row as unknown as RawChatMessageRow)
     );
 
-  const [initialMessages, initialConversations] = await Promise.all([
+  const [
+    initialMessages,
+    initialConversations,
+    initialGroups,
+    initialPendingInvites,
+  ] = await Promise.all([
     attachChatReplies(supabase, chronological),
     currentProfile
       ? fetchUserDmConversations(supabase, currentProfile.id)
+      : Promise.resolve([]),
+    fetchVisibleChatGroups(supabase, currentProfile?.id ?? null),
+    currentProfile
+      ? fetchPendingGroupInvites(supabase, currentProfile.id)
       : Promise.resolve([]),
   ]);
 
@@ -87,10 +104,13 @@ export default async function ChatPage({ searchParams }: ChatPageProps) {
       <ChatHubClient
         initialMessages={initialMessages}
         initialConversations={initialConversations}
+        initialGroups={initialGroups}
+        initialPendingInvites={initialPendingInvites}
         allMembers={allMembers}
         currentProfile={currentProfile}
         initialTab={initialTab}
         initialTargetUserId={initialTargetUserId}
+        initialGroupId={initialGroupId}
       />
     </AppShell>
   );
