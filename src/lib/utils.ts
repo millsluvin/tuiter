@@ -335,86 +335,49 @@ export interface ProfileBannerPreset {
   key: string;
   label: string;
   hex: string;
-  gradientClass: string;
-  swatchClass: string;
 }
 
 export const PROFILE_BANNER_PRESETS: ProfileBannerPreset[] = [
-  {
-    key: "blue",
-    label: "Azul eléctrico",
-    hex: "#1d9bf0",
-    gradientClass:
-      "bg-gradient-to-r from-[#0b192c] via-[#132f54] to-[#1d9bf0]/40",
-    swatchClass: "bg-[#1d9bf0]",
-  },
-  {
-    key: "purple",
-    label: "Morado neón",
-    hex: "#9333ea",
-    gradientClass:
-      "bg-gradient-to-r from-[#140a24] via-[#2b124c] to-[#9333ea]/50",
-    swatchClass: "bg-purple-500",
-  },
-  {
-    key: "crimson",
-    label: "Rojo navideño",
-    hex: "#ef4444",
-    gradientClass:
-      "bg-gradient-to-r from-[#22090c] via-[#4c1218] to-[#ef4444]/50",
-    swatchClass: "bg-red-500",
-  },
-  {
-    key: "emerald",
-    label: "Esmeralda",
-    hex: "#10b981",
-    gradientClass:
-      "bg-gradient-to-r from-[#061c15] via-[#0d3b2c] to-[#10b981]/50",
-    swatchClass: "bg-emerald-500",
-  },
-  {
-    key: "amber",
-    label: "Ámbar cálido",
-    hex: "#f59e0b",
-    gradientClass:
-      "bg-gradient-to-r from-[#1f1406] via-[#452a0a] to-[#f59e0b]/50",
-    swatchClass: "bg-amber-500",
-  },
-  {
-    key: "pink",
-    label: "Rosa fucsia",
-    hex: "#ec4899",
-    gradientClass:
-      "bg-gradient-to-r from-[#220918] via-[#4a1232] to-[#ec4899]/50",
-    swatchClass: "bg-pink-500",
-  },
-  {
-    key: "cyan",
-    label: "Cian ártico",
-    hex: "#06b6d4",
-    gradientClass:
-      "bg-gradient-to-r from-[#071b21] via-[#0e3a47] to-[#06b6d4]/50",
-    swatchClass: "bg-cyan-500",
-  },
-  {
-    key: "obsidian",
-    label: "Grafito oscuro",
-    hex: "#52525b",
-    gradientClass:
-      "bg-gradient-to-r from-[#090b0f] via-[#1b2029] to-[#3f4654]/60",
-    swatchClass: "bg-zinc-600",
-  },
+  { key: "blue", label: "Azul eléctrico", hex: "#1d9bf0" },
+  { key: "indigo", label: "Índigo", hex: "#6366f1" },
+  { key: "purple", label: "Morado neón", hex: "#9333ea" },
+  { key: "pink", label: "Rosa fucsia", hex: "#ec4899" },
+  { key: "rose", label: "Frambuesa", hex: "#f43f5e" },
+  { key: "crimson", label: "Rojo navideño", hex: "#dc2626" },
+  { key: "orange", label: "Naranja vibrante", hex: "#f97316" },
+  { key: "amber", label: "Ámbar cálido", hex: "#f59e0b" },
+  { key: "yellow", label: "Amarillo Bat-señal", hex: "#eab308" },
+  { key: "lime", label: "Lima", hex: "#84cc16" },
+  { key: "emerald", label: "Esmeralda", hex: "#10b981" },
+  { key: "teal", label: "Verde azulado", hex: "#14b8a6" },
+  { key: "cyan", label: "Cian ártico", hex: "#06b6d4" },
+  { key: "slate", label: "Gris acero", hex: "#64748b" },
+  { key: "obsidian", label: "Grafito oscuro", hex: "#3f3f46" },
+  { key: "charcoal", label: "Carbón profundo", hex: "#18181b" },
 ];
 
 export function isValidHexColor(value: string): boolean {
   return /^#[0-9a-fA-F]{6}$/.test(value.trim());
 }
 
+export function normalizeHexColor(value: string): string | null {
+  const trimmed = value.trim();
+  const withHash = trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
+  if (/^#[0-9a-fA-F]{6}$/.test(withHash)) {
+    return withHash.toLowerCase();
+  }
+  if (/^#[0-9a-fA-F]{3}$/.test(withHash)) {
+    const [, r, g, b] = withHash;
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return null;
+}
+
 export function getProfileBannerPresentation(
   bannerColor: string | null | undefined
 ): {
   className: string;
-  style?: { backgroundImage: string };
+  style: { backgroundColor: string };
   label: string;
   hexFallback: string;
 } {
@@ -422,26 +385,27 @@ export function getProfileBannerPresentation(
   const preset = PROFILE_BANNER_PRESETS.find((item) => item.key === normalized);
   if (preset) {
     return {
-      className: preset.gradientClass,
+      className: "",
+      style: { backgroundColor: preset.hex },
       label: preset.label,
       hexFallback: preset.hex,
     };
   }
 
-  if (isValidHexColor(normalized)) {
+  const parsedHex = normalizeHexColor(normalized);
+  if (parsedHex) {
     return {
       className: "",
-      style: {
-        backgroundImage: `linear-gradient(105deg, #090b10 0%, ${normalized}70 55%, ${normalized}cc 100%)`,
-      },
-      label: `Personalizado (${normalized.toUpperCase()})`,
-      hexFallback: normalized,
+      style: { backgroundColor: parsedHex },
+      label: parsedHex.toUpperCase(),
+      hexFallback: parsedHex,
     };
   }
 
   const fallback = PROFILE_BANNER_PRESETS[0];
   return {
-    className: fallback.gradientClass,
+    className: "",
+    style: { backgroundColor: fallback.hex },
     label: fallback.label,
     hexFallback: fallback.hex,
   };

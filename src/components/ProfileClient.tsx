@@ -624,7 +624,13 @@ export function ProfileClient({
     const trimmedBio = bioDraft.trim();
     const trimmedEmoji = moodEmojiDraft.trim();
     const trimmedMoodText = moodTextDraft.trim();
-    const nextBannerColor = bannerColorDraft.trim() || DEFAULT_BANNER_COLOR;
+    const trimmedBannerDraft = bannerColorDraft.trim();
+    const isPresetBanner = PROFILE_BANNER_PRESETS.some(
+      (item) => item.key === trimmedBannerDraft
+    );
+    const nextBannerColor = isPresetBanner
+      ? trimmedBannerDraft
+      : activeBanner.hexFallback;
 
     const supabase = createClient();
     const { error } = await supabase
@@ -958,7 +964,7 @@ export function ProfileClient({
       {/* Portada y cabecera del perfil */}
       <div>
         <div
-          className={`h-32 w-full transition-all duration-300 sm:h-40 ${activeBanner.className}`}
+          className="h-32 w-full transition-colors duration-200 sm:h-40"
           style={activeBanner.style}
         />
 
@@ -1224,9 +1230,9 @@ export function ProfileClient({
                   </span>
                 </div>
 
-                {/* Vista previa en tiempo real */}
+                {/* Vista previa en tiempo real sin sombra */}
                 <div
-                  className={`mb-2.5 h-12 w-full rounded-xl border border-[#2f3336] transition-all duration-200 ${activeBanner.className}`}
+                  className="mb-3 h-12 w-full rounded-xl border border-[#2f3336] transition-colors duration-200"
                   style={activeBanner.style}
                 />
 
@@ -1240,12 +1246,11 @@ export function ProfileClient({
                         onClick={() => setBannerColorDraft(preset.key)}
                         title={preset.label}
                         aria-label={`Color de banner ${preset.label}`}
+                        style={{ backgroundColor: preset.hex }}
                         className={`relative flex h-7 w-7 items-center justify-center rounded-full border transition ${
-                          preset.swatchClass
-                        } ${
                           selected
-                            ? "scale-110 border-white ring-2 ring-white/40"
-                            : "border-white/25 opacity-85 hover:opacity-100"
+                            ? "scale-110 border-white ring-2 ring-[#1d9bf0]"
+                            : "border-white/25 opacity-90 hover:scale-105 hover:opacity-100"
                         }`}
                       >
                         {selected && (
@@ -1254,28 +1259,51 @@ export function ProfileClient({
                       </button>
                     );
                   })}
+                </div>
 
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <label
-                    title="Elegir color personalizado"
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    title="Abrir paleta de colores completa"
+                    className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                       isValidHexColor(bannerColorDraft)
-                        ? "border-white/60 bg-white/10 text-white"
+                        ? "border-[#1d9bf0] bg-[#1d9bf0]/15 text-white"
                         : "border-[#2f3336] bg-black/40 text-[#e7e9ea] hover:border-[#536471]"
                     }`}
                   >
+                    <span
+                      className="h-4 w-4 shrink-0 rounded-full border border-white/30"
+                      style={{ backgroundColor: activeBanner.hexFallback }}
+                    />
                     <input
                       type="color"
-                      aria-label="Color personalizado del banner"
+                      aria-label="Paleta libre de color del banner"
+                      value={activeBanner.hexFallback}
+                      onChange={(e) => setBannerColorDraft(e.target.value)}
+                      className="sr-only"
+                    />
+                    <span>Elegir cualquier color</span>
+                  </label>
+
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-black/40 px-3 py-1">
+                    <span className="text-[11px] font-medium text-[#71767b]">
+                      HEX
+                    </span>
+                    <input
+                      type="text"
+                      aria-label="Código hexadecimal del banner"
                       value={
-                        isValidHexColor(bannerColorDraft)
-                          ? bannerColorDraft
-                          : activeBanner.hexFallback
+                        PROFILE_BANNER_PRESETS.some(
+                          (item) => item.key === bannerColorDraft
+                        )
+                          ? activeBanner.hexFallback.toUpperCase()
+                          : bannerColorDraft.toUpperCase()
                       }
                       onChange={(e) => setBannerColorDraft(e.target.value)}
-                      className="h-4 w-4 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                      maxLength={7}
+                      placeholder="#1D9BF0"
+                      className="w-20 bg-transparent text-xs font-semibold uppercase text-white placeholder:text-[#71767b] focus:outline-none"
                     />
-                    <span>Personalizado</span>
-                  </label>
+                  </div>
                 </div>
               </div>
 
