@@ -1,41 +1,6 @@
 import { NextResponse } from "next/server";
+import { syncProfileWithDiscordServer } from "@/lib/discord-sync";
 import { createClient } from "@/lib/supabase/server";
-
-function extractDiscordMetadata(user: {
-  id: string;
-  user_metadata?: Record<string, unknown>;
-}) {
-  const meta = user.user_metadata ?? {};
-  const customClaims =
-    typeof meta.custom_claims === "object" && meta.custom_claims !== null
-      ? (meta.custom_claims as Record<string, unknown>)
-      : {};
-
-  const pickString = (...values: unknown[]): string | null => {
-    for (const val of values) {
-      if (typeof val === "string" && val.trim().length > 0) {
-        return val.trim();
-      }
-    }
-    return null;
-  };
-
-  const username =
-    pickString(
-      customClaims.username,
-      meta.preferred_username,
-      meta.user_name,
-      meta.name,
-      meta.full_name
-    ) ?? `usuario_${user.id.slice(0, 6)}`;
-
-  const displayName =
-    pickString(customClaims.global_name, meta.full_name, meta.name) ?? username;
-
-  const avatarUrl = pickString(meta.avatar_url, meta.picture);
-
-  return { username, displayName, avatarUrl };
-}
 
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
@@ -69,17 +34,22 @@ export async function GET(request: Request) {
   } = await supabase.auth.getUser();
 
   if (user) {
-    const { username, displayName, avatarUrl } = extractDiscordMetadata(user);
+    const { data: existingProfile } = await supabase
+      .from("profiles")
+      .select("avatar_url, avatar_is_custom")
+      .eq("id", user.id)
+      .maybeSingle();
 
-    await supabase.from("profiles").upsert(
-      {
-        id: user.id,
-        username,
-        display_name: displayName,
-        avatar_url: avatarUrl,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "id" }
+    await syncProfileWithDiscordServer(
+      supabase,
+      user,
+      existingProfile
+        ? {
+            avatar_url: existingProfile.avatar_url ?? null,
+            avatar_is_custom: Boolean(existingProfile.avatar_is_custom),
+          }
+        : null,
+      { force: false }
     );
   }
 

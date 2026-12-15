@@ -1,3 +1,8 @@
+import {
+  extractDiscordMetadata,
+  stripAvatarCacheBuster,
+  withAvatarCacheBuster,
+} from "@/lib/discord-sync";
 import { createClient } from "@/lib/supabase/server";
 import {
   PROFILE_SELECT_FIELDS,
@@ -59,24 +64,42 @@ export async function getShellContext(
 
     if (profileResult.data) {
       currentProfile = normalizeProfile(profileResult.data, user.id);
+
+      // Sincroniza automáticamente si cambió el avatar en Discord y no tiene avatar personalizado
+      if (!currentProfile.avatar_is_custom) {
+        const discordMeta = extractDiscordMetadata(user);
+        const latestDiscordBase = stripAvatarCacheBuster(discordMeta.avatarUrl);
+        const storedBase = stripAvatarCacheBuster(currentProfile.avatar_url);
+
+        if (latestDiscordBase && latestDiscordBase !== storedBase) {
+          const freshAvatarUrl = withAvatarCacheBuster(latestDiscordBase);
+          currentProfile = {
+            ...currentProfile,
+            avatar_url: freshAvatarUrl,
+          };
+
+          await supabase
+            .from("profiles")
+            .update({
+              avatar_url: freshAvatarUrl,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", user.id);
+        }
+      }
     } else {
-      const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-      const username =
-        (typeof meta.preferred_username === "string" &&
-          meta.preferred_username) ||
-        (typeof meta.name === "string" && meta.name) ||
-        `usuario_${user.id.slice(0, 6)}`;
+      const discordMeta = extractDiscordMetadata(user);
+      const freshAvatarUrl = withAvatarCacheBuster(discordMeta.avatarUrl);
       currentProfile = {
         id: user.id,
-        username,
-        display_name:
-          (typeof meta.full_name === "string" && meta.full_name) || username,
-        avatar_url:
-          typeof meta.avatar_url === "string" ? meta.avatar_url : null,
+        username: discordMeta.username,
+        display_name: discordMeta.displayName,
+        avatar_url: freshAvatarUrl,
         bio: "",
         mood_emoji: "",
         mood_text: "",
         banner_color: "blue",
+        avatar_is_custom: false,
         pinned_post_id: null,
         notify_followed_posts: true,
         created_at: new Date().toISOString(),

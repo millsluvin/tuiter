@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Calendar,
@@ -10,16 +11,20 @@ import {
   IdCard,
   Loader2,
   Lock,
+  LogOut,
+  Mail,
   MessageSquareHeart,
   NotebookPen,
   Palette,
   Pencil,
+  RefreshCw,
   Send,
   Trash2,
   VenetianMask,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { primePostCacheList } from "@/lib/post-cache";
 import {
   addLikeToPost,
   addRetweetToPost,
@@ -106,6 +111,7 @@ export function ProfileClient({
   isFollowingInitial,
   currentProfile,
 }: ProfileClientProps) {
+  const router = useRouter();
   const [profile, setProfile] = useState<Profile>(initialProfile);
   const [posts, setPosts] = useState<PostWithMeta[]>(initialPosts);
   const [retweetedPosts, setRetweetedPosts] = useState<PostWithMeta[]>(
@@ -144,6 +150,8 @@ export function ProfileClient({
     initialProfile.notify_followed_posts
   );
   const [savingProfile, setSavingProfile] = useState(false);
+  const [syncingDiscord, setSyncingDiscord] = useState(false);
+  const [signingOutMobile, setSigningOutMobile] = useState(false);
 
   const [followersCount, setFollowersCount] = useState(followerProfiles.length);
   const [followModal, setFollowModal] = useState<
@@ -171,6 +179,10 @@ export function ProfileClient({
     (sum, post) => sum + post.likes.length,
     0
   );
+
+  useEffect(() => {
+    primePostCacheList(posts);
+  }, [posts]);
 
   useEffect(() => {
     setProfile(initialProfile);
@@ -648,6 +660,60 @@ export function ProfileClient({
     setEditingProfile(false);
   }
 
+  async function handleSyncWithDiscord() {
+    if (!isOwnProfile || syncingDiscord) return;
+    setSyncingDiscord(true);
+    setFeedback(null);
+
+    try {
+      const response = await fetch("/api/sync-discord-profile", {
+        method: "POST",
+      });
+      const payload = (await response.json()) as {
+        profile?: {
+          username?: string;
+          display_name?: string;
+          avatar_url?: string | null;
+          avatar_is_custom?: boolean;
+        };
+        error?: string;
+      };
+
+      if (!response.ok || !payload.profile) {
+        setFeedback(
+          payload.error ?? "No se pudo sincronizar con tu cuenta de Discord."
+        );
+        return;
+      }
+
+      setProfile((prev) => ({
+        ...prev,
+        username: payload.profile?.username ?? prev.username,
+        display_name: payload.profile?.display_name ?? prev.display_name,
+        avatar_url: payload.profile?.avatar_url ?? prev.avatar_url,
+        avatar_is_custom: Boolean(payload.profile?.avatar_is_custom),
+      }));
+      setFeedback("Foto y nombre sincronizados con Discord.");
+      router.refresh();
+    } catch {
+      setFeedback("No se pudo sincronizar con tu cuenta de Discord.");
+    } finally {
+      setSyncingDiscord(false);
+    }
+  }
+
+  async function handleMobileSignOut() {
+    if (!isOwnProfile || signingOutMobile) return;
+    setSigningOutMobile(true);
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+      router.refresh();
+    } finally {
+      setSigningOutMobile(false);
+    }
+  }
+
   async function handleSubmitWallNote(event: React.FormEvent) {
     event.preventDefault();
     if (!currentProfile || !wallNoteText.trim() || submittingWallNote) return;
@@ -922,6 +988,16 @@ export function ProfileClient({
                     >
                       <IdCard className="h-4 w-4" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={handleMobileSignOut}
+                      disabled={signingOutMobile}
+                      aria-label="Cerrar sesión"
+                      title="Cerrar sesión"
+                      className="touch-manipulation inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#2f3336] bg-[#000000] text-[#71767b] transition hover:border-rose-500/40 hover:text-rose-400 disabled:opacity-50"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                    </button>
                   </div>
 
                   {/* Acciones completas en escritorio */}
@@ -959,6 +1035,17 @@ export function ProfileClient({
                       );
                     }}
                   />
+                  {currentProfile && (
+                    <Link
+                      href={`/chat?tab=dm&user=${profile.id}`}
+                      prefetch={true}
+                      aria-label="Enviar mensaje privado"
+                      title="Mensaje privado"
+                      className="touch-manipulation inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#2f3336] bg-[#16181c] text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
+                    >
+                      <Mail className="h-4 w-4" />
+                    </Link>
+                  )}
                   <button
                     type="button"
                     onClick={() => setCardModalOpen(true)}
@@ -981,6 +1068,16 @@ export function ProfileClient({
 
                 {/* Acciones completas en escritorio */}
                 <div className="hidden flex-wrap items-center justify-end gap-2 md:flex">
+                  {currentProfile && (
+                    <Link
+                      href={`/chat?tab=dm&user=${profile.id}`}
+                      prefetch={true}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
+                    >
+                      <Mail className="h-3.5 w-3.5 text-[#1d9bf0]" />
+                      <span>Mensaje</span>
+                    </Link>
+                  )}
                   <button
                     type="button"
                     onClick={() => setCardModalOpen(true)}
@@ -1164,6 +1261,32 @@ export function ProfileClient({
                     <span>Personalizado</span>
                   </label>
                 </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#2f3336] bg-black/35 px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white">
+                    Avatar y nombre de Discord
+                  </p>
+                  <p className="text-[11px] text-[#71767b]">
+                    Actualiza al instante tu foto de perfil y apodo desde Discord
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSyncWithDiscord}
+                  disabled={syncingDiscord}
+                  className="touch-manipulation inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#5865F2]/50 bg-[#5865F2]/15 px-3 py-1.5 text-xs font-bold text-[#c7d2fe] transition hover:bg-[#5865F2]/25 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      syncingDiscord ? "animate-spin" : ""
+                    }`}
+                  />
+                  <span>
+                    {syncingDiscord ? "Sincronizando..." : "Sincronizar"}
+                  </span>
+                </button>
               </div>
 
               <div className="flex items-center justify-between gap-3 rounded-xl border border-[#2f3336] bg-black/35 px-3 py-2.5">

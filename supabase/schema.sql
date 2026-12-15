@@ -18,6 +18,7 @@ create table if not exists public.profiles (
   mood_emoji text not null default '' check (char_length(mood_emoji) <= 12),
   mood_text text not null default '' check (char_length(mood_text) <= 60),
   banner_color text not null default 'blue',
+  avatar_is_custom boolean not null default false,
   pinned_post_id uuid,
   notify_followed_posts boolean not null default true,
   created_at timestamptz not null default now(),
@@ -30,6 +31,8 @@ alter table public.profiles
   add column if not exists mood_text text not null default '';
 alter table public.profiles
   add column if not exists banner_color text not null default 'blue';
+alter table public.profiles
+  add column if not exists avatar_is_custom boolean not null default false;
 alter table public.profiles
   add column if not exists pinned_post_id uuid;
 alter table public.profiles
@@ -140,12 +143,16 @@ create table if not exists public.replies (
   id uuid primary key default gen_random_uuid(),
   post_id uuid not null references public.posts(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
+  parent_id uuid references public.replies(id) on delete cascade,
   content text not null check (
     char_length(trim(content)) > 0
     and char_length(content) <= 280
   ),
   created_at timestamptz not null default now()
 );
+
+alter table public.replies
+  add column if not exists parent_id uuid references public.replies(id) on delete cascade;
 
 create table if not exists public.retweets (
   id uuid primary key default gen_random_uuid(),
@@ -345,6 +352,65 @@ create table if not exists public.chat_poll_votes (
   unique (poll_id, user_id)
 );
 
+-- Chats privados 1 a 1 (DMs)
+create table if not exists public.dm_conversations (
+  id uuid primary key default gen_random_uuid(),
+  participant_a uuid not null references public.profiles(id) on delete cascade,
+  participant_b uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (participant_a < participant_b),
+  unique (participant_a, participant_b)
+);
+
+create table if not exists public.dm_messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.dm_conversations(id) on delete cascade,
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  content text not null check (
+    char_length(trim(content)) > 0
+    and char_length(content) <= 1000
+  ),
+  created_at timestamptz not null default now()
+);
+
+-- Tuiter Real (Momentos diarios estilo BeReal)
+create table if not exists public.real_moments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  moment_date date not null,
+  prompt_text text not null default 'Hora de compartir tu momento',
+  back_image_url text not null,
+  front_image_url text not null,
+  caption text not null default '' check (char_length(caption) <= 140),
+  location text not null default '' check (char_length(location) <= 60),
+  is_late boolean not null default false,
+  late_minutes integer not null default 0 check (late_minutes >= 0),
+  created_at timestamptz not null default now(),
+  unique (user_id, moment_date)
+);
+
+create table if not exists public.real_moment_reactions (
+  id uuid primary key default gen_random_uuid(),
+  moment_id uuid not null references public.real_moments(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  emoji text not null default '⚡' check (char_length(emoji) <= 12),
+  realmoji_url text,
+  created_at timestamptz not null default now(),
+  unique (moment_id, user_id)
+);
+
+create table if not exists public.real_moment_comments (
+  id uuid primary key default gen_random_uuid(),
+  moment_id uuid not null references public.real_moments(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  content text not null check (
+    char_length(trim(content)) > 0
+    and char_length(content) <= 200
+  ),
+  created_at timestamptz not null default now()
+);
+
 -- 2. Índices para rendimiento
 -- ----------------------------------------------------------------------------
 
@@ -354,6 +420,7 @@ create index if not exists idx_posts_quoted_post_id on public.posts (quoted_post
 create index if not exists idx_likes_post_id on public.likes (post_id);
 create index if not exists idx_likes_user_id on public.likes (user_id);
 create index if not exists idx_replies_post_id_created_at on public.replies (post_id, created_at asc);
+create index if not exists idx_replies_parent_id on public.replies (parent_id);
 create index if not exists idx_retweets_post_id on public.retweets (post_id);
 create index if not exists idx_retweets_user_id on public.retweets (user_id);
 create index if not exists idx_follows_follower_id on public.follows (follower_id);
@@ -372,6 +439,14 @@ create index if not exists idx_chat_messages_reply_to_id on public.chat_messages
 create index if not exists idx_chat_reactions_message_id on public.chat_message_reactions (message_id);
 create index if not exists idx_chat_polls_message_id on public.chat_polls (message_id);
 create index if not exists idx_chat_poll_votes_poll_id on public.chat_poll_votes (poll_id);
+create index if not exists idx_dm_conversations_participant_a on public.dm_conversations (participant_a);
+create index if not exists idx_dm_conversations_participant_b on public.dm_conversations (participant_b);
+create index if not exists idx_dm_conversations_updated_at on public.dm_conversations (updated_at desc);
+create index if not exists idx_dm_messages_conversation_created on public.dm_messages (conversation_id, created_at asc);
+create index if not exists idx_real_moments_date_created on public.real_moments (moment_date desc, created_at desc);
+create index if not exists idx_real_moments_user_date on public.real_moments (user_id, moment_date desc);
+create index if not exists idx_real_moment_reactions_moment_id on public.real_moment_reactions (moment_id);
+create index if not exists idx_real_moment_comments_moment_created on public.real_moment_comments (moment_id, created_at asc);
 
 -- 3. Sincronización automática de usuario de Discord -> public.profiles
 -- ----------------------------------------------------------------------------
@@ -416,7 +491,10 @@ begin
   on conflict (id) do update
     set username = excluded.username,
         display_name = excluded.display_name,
-        avatar_url = coalesce(excluded.avatar_url, public.profiles.avatar_url),
+        avatar_url = case
+          when public.profiles.avatar_is_custom then public.profiles.avatar_url
+          else coalesce(excluded.avatar_url, public.profiles.avatar_url)
+        end,
         updated_at = now();
 
   return new;
@@ -454,6 +532,11 @@ alter table public.chat_messages enable row level security;
 alter table public.chat_message_reactions enable row level security;
 alter table public.chat_polls enable row level security;
 alter table public.chat_poll_votes enable row level security;
+alter table public.dm_conversations enable row level security;
+alter table public.dm_messages enable row level security;
+alter table public.real_moments enable row level security;
+alter table public.real_moment_reactions enable row level security;
+alter table public.real_moment_comments enable row level security;
 
 -- Políticas de profiles
 drop policy if exists "Perfiles visibles para todos" on public.profiles;
@@ -864,6 +947,184 @@ create policy "Usuarios borran solo sus notificaciones"
   to authenticated
   using (auth.uid() = user_id);
 
+-- Políticas de DMs (PRIVADAS: solo participant_a y participant_b)
+grant select, insert, update on table public.dm_conversations to authenticated;
+grant all on table public.dm_conversations to service_role;
+
+drop policy if exists "Participantes ven sus conversaciones privadas" on public.dm_conversations;
+create policy "Participantes ven sus conversaciones privadas"
+  on public.dm_conversations
+  for select
+  to authenticated
+  using (auth.uid() = participant_a or auth.uid() = participant_b);
+
+drop policy if exists "Participantes crean conversaciones privadas" on public.dm_conversations;
+create policy "Participantes crean conversaciones privadas"
+  on public.dm_conversations
+  for insert
+  to authenticated
+  with check (
+    participant_a < participant_b
+    and (auth.uid() = participant_a or auth.uid() = participant_b)
+  );
+
+drop policy if exists "Participantes actualizan su conversación privada" on public.dm_conversations;
+create policy "Participantes actualizan su conversación privada"
+  on public.dm_conversations
+  for update
+  to authenticated
+  using (auth.uid() = participant_a or auth.uid() = participant_b)
+  with check (auth.uid() = participant_a or auth.uid() = participant_b);
+
+grant select, insert, delete on table public.dm_messages to authenticated;
+grant all on table public.dm_messages to service_role;
+
+drop policy if exists "Participantes leen mensajes de su conversación" on public.dm_messages;
+create policy "Participantes leen mensajes de su conversación"
+  on public.dm_messages
+  for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.dm_conversations c
+      where c.id = conversation_id
+        and (auth.uid() = c.participant_a or auth.uid() = c.participant_b)
+    )
+  );
+
+drop policy if exists "Participantes envían mensajes a su conversación" on public.dm_messages;
+create policy "Participantes envían mensajes a su conversación"
+  on public.dm_messages
+  for insert
+  to authenticated
+  with check (
+    auth.uid() = sender_id
+    and exists (
+      select 1
+      from public.dm_conversations c
+      where c.id = conversation_id
+        and (auth.uid() = c.participant_a or auth.uid() = c.participant_b)
+    )
+  );
+
+drop policy if exists "Autores borran sus propios mensajes directos" on public.dm_messages;
+create policy "Autores borran sus propios mensajes directos"
+  on public.dm_messages
+  for delete
+  to authenticated
+  using (auth.uid() = sender_id);
+
+-- Trigger para actualizar updated_at de la conversación al recibir un DM
+create or replace function public.touch_dm_conversation_on_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.dm_conversations
+    set updated_at = new.created_at
+    where id = new.conversation_id;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_dm_messages_touch_conversation on public.dm_messages;
+create trigger trg_dm_messages_touch_conversation
+  after insert on public.dm_messages
+  for each row
+  execute function public.touch_dm_conversation_on_message();
+
+-- Políticas de Tuiter Real (real_moments, real_moment_reactions, real_moment_comments)
+grant select on table public.real_moments to anon;
+grant select, insert, update, delete on table public.real_moments to authenticated;
+grant all on table public.real_moments to service_role;
+
+drop policy if exists "Momentos reales visibles para la comunidad" on public.real_moments;
+create policy "Momentos reales visibles para la comunidad"
+  on public.real_moments
+  for select
+  using (true);
+
+drop policy if exists "Usuarios publican su propio momento real" on public.real_moments;
+create policy "Usuarios publican su propio momento real"
+  on public.real_moments
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios actualizan su propio momento real" on public.real_moments;
+create policy "Usuarios actualizan su propio momento real"
+  on public.real_moments
+  for update
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios borran su propio momento real" on public.real_moments;
+create policy "Usuarios borran su propio momento real"
+  on public.real_moments
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+grant select on table public.real_moment_reactions to anon;
+grant select, insert, update, delete on table public.real_moment_reactions to authenticated;
+grant all on table public.real_moment_reactions to service_role;
+
+drop policy if exists "Reacciones RealMoji visibles para todos" on public.real_moment_reactions;
+create policy "Reacciones RealMoji visibles para todos"
+  on public.real_moment_reactions
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados envían RealMoji" on public.real_moment_reactions;
+create policy "Usuarios autenticados envían RealMoji"
+  on public.real_moment_reactions
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios actualizan su propio RealMoji" on public.real_moment_reactions;
+create policy "Usuarios actualizan su propio RealMoji"
+  on public.real_moment_reactions
+  for update
+  to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Usuarios borran su propio RealMoji" on public.real_moment_reactions;
+create policy "Usuarios borran su propio RealMoji"
+  on public.real_moment_reactions
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
+grant select on table public.real_moment_comments to anon;
+grant select, insert, delete on table public.real_moment_comments to authenticated;
+grant all on table public.real_moment_comments to service_role;
+
+drop policy if exists "Comentarios de momentos reales visibles para todos" on public.real_moment_comments;
+create policy "Comentarios de momentos reales visibles para todos"
+  on public.real_moment_comments
+  for select
+  using (true);
+
+drop policy if exists "Usuarios autenticados comentan momentos reales" on public.real_moment_comments;
+create policy "Usuarios autenticados comentan momentos reales"
+  on public.real_moment_comments
+  for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Autores borran sus propios comentarios de momentos" on public.real_moment_comments;
+create policy "Autores borran sus propios comentarios de momentos"
+  on public.real_moment_comments
+  for delete
+  to authenticated
+  using (auth.uid() = user_id);
+
 -- 5. Triggers automáticos para notificaciones
 -- ----------------------------------------------------------------------------
 
@@ -1217,6 +1478,56 @@ create policy "Usuarios borran sus propias imágenes"
     and (storage.foldername(name))[1] = auth.uid()::text
   );
 
+-- Storage para Tuiter Real (bucket público "real-moments")
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'real-moments',
+  'real-moments',
+  true,
+  8388608,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Fotos de Tuiter Real públicas" on storage.objects;
+create policy "Fotos de Tuiter Real públicas"
+  on storage.objects
+  for select
+  using (bucket_id = 'real-moments');
+
+drop policy if exists "Usuarios suben sus fotos a real-moments" on storage.objects;
+create policy "Usuarios suben sus fotos a real-moments"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'real-moments'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Usuarios actualizan sus fotos en real-moments" on storage.objects;
+create policy "Usuarios actualizan sus fotos en real-moments"
+  on storage.objects
+  for update
+  to authenticated
+  using (
+    bucket_id = 'real-moments'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Usuarios borran sus fotos de real-moments" on storage.objects;
+create policy "Usuarios borran sus fotos de real-moments"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'real-moments'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
 -- 7. Supabase Realtime (eventos INSERT, UPDATE y DELETE con payload completo)
 -- ----------------------------------------------------------------------------
 
@@ -1234,6 +1545,11 @@ alter table public.chat_messages replica identity full;
 alter table public.chat_message_reactions replica identity full;
 alter table public.chat_polls replica identity full;
 alter table public.chat_poll_votes replica identity full;
+alter table public.dm_conversations replica identity full;
+alter table public.dm_messages replica identity full;
+alter table public.real_moments replica identity full;
+alter table public.real_moment_reactions replica identity full;
+alter table public.real_moment_comments replica identity full;
 
 do $$
 declare
@@ -1252,7 +1568,12 @@ declare
     'chat_messages',
     'chat_message_reactions',
     'chat_polls',
-    'chat_poll_votes'
+    'chat_poll_votes',
+    'dm_conversations',
+    'dm_messages',
+    'real_moments',
+    'real_moment_reactions',
+    'real_moment_comments'
   ];
 begin
   foreach tbl in array realtime_tables

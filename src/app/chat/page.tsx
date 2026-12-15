@@ -1,22 +1,43 @@
 import { getShellContext } from "@/lib/data";
 import { attachChatReplies } from "@/lib/chat-actions";
+import { fetchUserDmConversations } from "@/lib/dm-actions";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/utils";
 import {
   CHAT_MESSAGE_SELECT_FIELDS,
+  PROFILE_SELECT_FIELDS,
   normalizeChatMessageRow,
+  normalizeProfile,
   type RawChatMessageRow,
 } from "@/types/database";
 import { AppShell } from "@/components/AppShell";
-import { ChatClient } from "@/components/ChatClient";
+import { ChatHubClient, type ChatSectionTab } from "@/components/ChatHubClient";
 import { SetupRequired } from "@/components/SetupRequired";
 
 export const dynamic = "force-dynamic";
 
-export default async function ChatPage() {
+interface ChatPageProps {
+  searchParams: Promise<{ tab?: string; user?: string }>;
+}
+
+export default async function ChatPage({ searchParams }: ChatPageProps) {
   if (!isSupabaseConfigured()) {
     return <SetupRequired />;
   }
+
+  const [resolvedSearch, supabase] = await Promise.all([
+    searchParams,
+    createClient(),
+  ]);
+
+  const initialTab: ChatSectionTab =
+    resolvedSearch?.tab === "dm" || Boolean(resolvedSearch?.user)
+      ? "dm"
+      : "group";
+  const initialTargetUserId =
+    typeof resolvedSearch?.user === "string" && resolvedSearch.user.length > 0
+      ? resolvedSearch.user
+      : null;
 
   const [
     {
@@ -25,14 +46,21 @@ export default async function ChatPage() {
       followingIds,
       unreadNotificationsCount,
     },
-    supabase,
-  ] = await Promise.all([getShellContext(), createClient()]);
-
-  const { data: rawMessages } = await supabase
-    .from("chat_messages")
-    .select(CHAT_MESSAGE_SELECT_FIELDS)
-    .order("created_at", { ascending: false })
-    .limit(80);
+    { data: rawMessages },
+    { data: rawAllMembers },
+  ] = await Promise.all([
+    getShellContext(supabase),
+    supabase
+      .from("chat_messages")
+      .select(CHAT_MESSAGE_SELECT_FIELDS)
+      .order("created_at", { ascending: false })
+      .limit(80),
+    supabase
+      .from("profiles")
+      .select(PROFILE_SELECT_FIELDS)
+      .order("display_name", { ascending: true })
+      .limit(100),
+  ]);
 
   const chronological = (rawMessages ?? [])
     .reverse()
@@ -40,7 +68,14 @@ export default async function ChatPage() {
       normalizeChatMessageRow(row as unknown as RawChatMessageRow)
     );
 
-  const initialMessages = await attachChatReplies(supabase, chronological);
+  const [initialMessages, initialConversations] = await Promise.all([
+    attachChatReplies(supabase, chronological),
+    currentProfile
+      ? fetchUserDmConversations(supabase, currentProfile.id)
+      : Promise.resolve([]),
+  ]);
+
+  const allMembers = (rawAllMembers ?? []).map((row) => normalizeProfile(row));
 
   return (
     <AppShell
@@ -49,9 +84,13 @@ export default async function ChatPage() {
       unreadNotificationsCount={unreadNotificationsCount}
       followingIds={followingIds}
     >
-      <ChatClient
+      <ChatHubClient
         initialMessages={initialMessages}
+        initialConversations={initialConversations}
+        allMembers={allMembers}
         currentProfile={currentProfile}
+        initialTab={initialTab}
+        initialTargetUserId={initialTargetUserId}
       />
     </AppShell>
   );

@@ -22,6 +22,7 @@ import {
   formatRelativeTime,
   getProfileDisplayName,
 } from "@/lib/utils";
+import { primePostCache } from "@/lib/post-cache";
 import type { PostWithMeta } from "@/types/database";
 import { Avatar } from "@/components/Avatar";
 import { MentionText } from "@/components/MentionText";
@@ -104,8 +105,19 @@ export function PostCard({
     return () => window.removeEventListener("mousedown", handleOutsideClick);
   }, [rtMenuOpen]);
 
+  const prefetchedRef = useRef(false);
+
+  function handlePrefetchPost() {
+    primePostCache(post);
+    if (!prefetchedRef.current) {
+      prefetchedRef.current = true;
+      router.prefetch(`/post/${post.id}`);
+    }
+  }
+
   function handleCardClick() {
     if (editing || confirmingDelete) return;
+    primePostCache(post);
     router.push(`/post/${post.id}`);
   }
 
@@ -148,6 +160,8 @@ export function PostCard({
   return (
     <article
       onClick={handleCardClick}
+      onMouseEnter={handlePrefetchPost}
+      onFocus={handlePrefetchPost}
       className="cursor-pointer border-b border-zinc-800/80 px-4 py-3.5 transition hover:bg-white/[0.025] md:border-[#2f3336]"
     >
       {/* Indicadores superiores contextuales */}
@@ -239,7 +253,11 @@ export function PostCard({
               <span className="text-[#71767b]">·</span>
               <Link
                 href={`/post/${post.id}`}
-                onClick={(e) => e.stopPropagation()}
+                prefetch={true}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  primePostCache(post);
+                }}
                 className="shrink-0 text-[#71767b] hover:underline"
               >
                 {formatRelativeTime(post.created_at)}
@@ -469,8 +487,12 @@ export function PostCard({
           <div className="mt-3 flex items-center justify-between text-[#71767b]">
             <Link
               href={`/post/${post.id}`}
-              onClick={(e) => e.stopPropagation()}
-              className="group inline-flex h-8 items-center gap-1 text-xs leading-none transition hover:text-[#1d9bf0]"
+              prefetch={true}
+              onClick={(e) => {
+                e.stopPropagation();
+                primePostCache(post);
+              }}
+              className="touch-manipulation group inline-flex h-8 items-center gap-1 text-xs leading-none transition hover:text-[#1d9bf0]"
               aria-label={`Ver respuestas (${post.reply_count})`}
             >
               <span className="inline-flex items-center justify-center rounded-full p-1.5 transition group-hover:bg-[#1d9bf0]/10">

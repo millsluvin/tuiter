@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { MessageSquarePlus, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { primePostCacheList } from "@/lib/post-cache";
 import { getProfileDisplayName } from "@/lib/utils";
 import {
   addLikeToPost,
@@ -89,6 +90,7 @@ export function FeedClient({
     );
     feedClientCache.userId = currentUserId;
     feedClientCache.posts = posts;
+    primePostCacheList(posts);
   }, [currentUserId, posts]);
 
   useEffect(() => {

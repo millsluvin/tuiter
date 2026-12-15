@@ -7,6 +7,7 @@ export interface Profile {
   mood_emoji: string;
   mood_text: string;
   banner_color: string;
+  avatar_is_custom: boolean;
   pinned_post_id: string | null;
   notify_followed_posts: boolean;
   created_at: string;
@@ -22,6 +23,7 @@ export const ANONYMOUS_PROFILE: Profile = {
   mood_emoji: "",
   mood_text: "",
   banner_color: "blue",
+  avatar_is_custom: false,
   pinned_post_id: null,
   notify_followed_posts: false,
   created_at: "",
@@ -79,6 +81,7 @@ export interface ReplyWithAuthor {
   id: string;
   post_id: string;
   user_id: string;
+  parent_id: string | null;
   content: string;
   created_at: string;
   author: Profile;
@@ -178,6 +181,66 @@ export interface ChatMessageWithMeta {
   reactions: ChatReactionRecord[];
 }
 
+export interface DmMessageWithSender {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+  sender: Profile;
+}
+
+export interface DmConversationWithMeta {
+  id: string;
+  participant_a: string;
+  participant_b: string;
+  other_participant: Profile;
+  last_message: {
+    id: string;
+    sender_id: string;
+    content: string;
+    created_at: string;
+  } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RealMomentReaction {
+  id: string;
+  moment_id: string;
+  user_id: string;
+  emoji: string;
+  realmoji_url: string | null;
+  created_at: string;
+  user: Profile;
+}
+
+export interface RealMomentComment {
+  id: string;
+  moment_id: string;
+  user_id: string;
+  content: string;
+  created_at: string;
+  author: Profile;
+}
+
+export interface RealMomentWithMeta {
+  id: string;
+  user_id: string;
+  moment_date: string;
+  prompt_text: string;
+  back_image_url: string;
+  front_image_url: string;
+  caption: string;
+  location: string;
+  is_late: boolean;
+  late_minutes: number;
+  created_at: string;
+  author: Profile;
+  reactions: RealMomentReaction[];
+  comments: RealMomentComment[];
+}
+
 export type NotificationType =
   | "like"
   | "reply"
@@ -211,6 +274,7 @@ export const PROFILE_SELECT_FIELDS = `
   mood_emoji,
   mood_text,
   banner_color,
+  avatar_is_custom,
   pinned_post_id,
   notify_followed_posts,
   created_at
@@ -250,6 +314,7 @@ export const REPLY_SELECT_FIELDS = `
   id,
   post_id,
   user_id,
+  parent_id,
   content,
   created_at,
   profiles (
@@ -339,6 +404,73 @@ export const CHAT_MESSAGE_SELECT_FIELDS = `
   )
 `;
 
+export const DM_CONVERSATION_SELECT_FIELDS = `
+  id,
+  participant_a,
+  participant_b,
+  created_at,
+  updated_at,
+  profile_a:profiles!participant_a (
+    ${PROFILE_SELECT_FIELDS}
+  ),
+  profile_b:profiles!participant_b (
+    ${PROFILE_SELECT_FIELDS}
+  )
+`;
+
+export const DM_MESSAGE_SELECT_FIELDS = `
+  id,
+  conversation_id,
+  sender_id,
+  content,
+  created_at,
+  sender:profiles!sender_id (
+    ${PROFILE_SELECT_FIELDS}
+  )
+`;
+
+export const REAL_MOMENT_COMMENT_SELECT_FIELDS = `
+  id,
+  moment_id,
+  user_id,
+  content,
+  created_at,
+  author:profiles!user_id (
+    ${PROFILE_SELECT_FIELDS}
+  )
+`;
+
+export const REAL_MOMENT_SELECT_FIELDS = `
+  id,
+  user_id,
+  moment_date,
+  prompt_text,
+  back_image_url,
+  front_image_url,
+  caption,
+  location,
+  is_late,
+  late_minutes,
+  created_at,
+  author:profiles!user_id (
+    ${PROFILE_SELECT_FIELDS}
+  ),
+  reactions:real_moment_reactions (
+    id,
+    moment_id,
+    user_id,
+    emoji,
+    realmoji_url,
+    created_at,
+    user:profiles!user_id (
+      ${PROFILE_SELECT_FIELDS}
+    )
+  ),
+  comments:real_moment_comments (
+    ${REAL_MOMENT_COMMENT_SELECT_FIELDS}
+  )
+`;
+
 interface RawProfileInput {
   id?: unknown;
   username?: unknown;
@@ -348,6 +480,7 @@ interface RawProfileInput {
   mood_emoji?: unknown;
   mood_text?: unknown;
   banner_color?: unknown;
+  avatar_is_custom?: unknown;
   pinned_post_id?: unknown;
   notify_followed_posts?: unknown;
   created_at?: unknown;
@@ -394,6 +527,7 @@ export interface RawReplyRow {
   id: string;
   post_id: string;
   user_id: string;
+  parent_id?: string | null;
   content: string;
   created_at: string;
   profiles: RawProfileInput | RawProfileInput[] | null;
@@ -480,6 +614,61 @@ export interface RawChatMessageRow {
   poll?: RawChatPollInput | RawChatPollInput[] | null;
 }
 
+export interface RawDmMessageRow {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+  sender: RawProfileInput | RawProfileInput[] | null;
+}
+
+export interface RawDmConversationRow {
+  id: string;
+  participant_a: string;
+  participant_b: string;
+  created_at: string;
+  updated_at: string;
+  profile_a: RawProfileInput | RawProfileInput[] | null;
+  profile_b: RawProfileInput | RawProfileInput[] | null;
+}
+
+export interface RawRealMomentReactionInput {
+  id?: unknown;
+  moment_id?: unknown;
+  user_id?: unknown;
+  emoji?: unknown;
+  realmoji_url?: unknown;
+  created_at?: unknown;
+  user?: RawProfileInput | RawProfileInput[] | null;
+}
+
+export interface RawRealMomentCommentRow {
+  id: string;
+  moment_id: string;
+  user_id: string;
+  content: string;
+  created_at: string;
+  author: RawProfileInput | RawProfileInput[] | null;
+}
+
+export interface RawRealMomentRow {
+  id: string;
+  user_id: string;
+  moment_date: string;
+  prompt_text?: string | null;
+  back_image_url: string;
+  front_image_url: string;
+  caption?: string | null;
+  location?: string | null;
+  is_late?: boolean | null;
+  late_minutes?: number | null;
+  created_at: string;
+  author: RawProfileInput | RawProfileInput[] | null;
+  reactions?: RawRealMomentReactionInput[] | null;
+  comments?: RawRealMomentCommentRow[] | null;
+}
+
 function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
@@ -526,6 +715,7 @@ export function normalizeProfile(
     mood_emoji: asString(item?.mood_emoji, ""),
     mood_text: asString(item?.mood_text, ""),
     banner_color: asString(item?.banner_color, "blue") || "blue",
+    avatar_is_custom: Boolean(item?.avatar_is_custom),
     pinned_post_id: asNullableString(item?.pinned_post_id),
     notify_followed_posts:
       typeof item?.notify_followed_posts === "boolean"
@@ -602,6 +792,7 @@ export function normalizeReplyRow(row: RawReplyRow): ReplyWithAuthor {
     id: row.id,
     post_id: row.post_id,
     user_id: row.user_id,
+    parent_id: row.parent_id ?? null,
     content: row.content,
     created_at: row.created_at,
     author: normalizeProfile(row.profiles, row.user_id),
@@ -805,5 +996,102 @@ export function normalizeChatMessageRow(
     created_at: row.created_at,
     author: normalizeProfile(row.author, row.user_id),
     reactions,
+  };
+}
+
+export function normalizeDmMessageRow(row: RawDmMessageRow): DmMessageWithSender {
+  return {
+    id: row.id,
+    conversation_id: row.conversation_id,
+    sender_id: row.sender_id,
+    content: row.content,
+    created_at: row.created_at,
+    sender: normalizeProfile(row.sender, row.sender_id),
+  };
+}
+
+export function normalizeDmConversationRow(
+  row: RawDmConversationRow,
+  currentUserId: string,
+  lastMessage: DmConversationWithMeta["last_message"] = null
+): DmConversationWithMeta {
+  const isParticipantA = row.participant_a === currentUserId;
+  const otherParticipant = isParticipantA
+    ? normalizeProfile(row.profile_b, row.participant_b)
+    : normalizeProfile(row.profile_a, row.participant_a);
+
+  return {
+    id: row.id,
+    participant_a: row.participant_a,
+    participant_b: row.participant_b,
+    other_participant: otherParticipant,
+    last_message: lastMessage,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+export function normalizeRealMomentCommentRow(
+  row: RawRealMomentCommentRow
+): RealMomentComment {
+  return {
+    id: row.id,
+    moment_id: row.moment_id,
+    user_id: row.user_id,
+    content: row.content,
+    created_at: row.created_at,
+    author: normalizeProfile(row.author, row.user_id),
+  };
+}
+
+export function normalizeRealMomentRow(
+  row: RawRealMomentRow
+): RealMomentWithMeta {
+  const rawReactions = Array.isArray(row.reactions) ? row.reactions : [];
+  const reactions: RealMomentReaction[] = rawReactions
+    .filter(
+      (r): r is RawRealMomentReactionInput & {
+        id: string;
+        moment_id: string;
+        user_id: string;
+      } =>
+        typeof r?.id === "string" &&
+        typeof r?.moment_id === "string" &&
+        typeof r?.user_id === "string"
+    )
+    .map((r) => ({
+      id: r.id,
+      moment_id: r.moment_id,
+      user_id: r.user_id,
+      emoji: asString(r.emoji, "⚡"),
+      realmoji_url: asNullableString(r.realmoji_url),
+      created_at: asString(r.created_at, row.created_at),
+      user: normalizeProfile(r.user, r.user_id),
+    }));
+
+  const rawComments = Array.isArray(row.comments) ? row.comments : [];
+  const comments = rawComments
+    .map(normalizeRealMomentCommentRow)
+    .sort(
+      (a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    moment_date: row.moment_date,
+    prompt_text: asString(row.prompt_text, "Hora de compartir tu momento"),
+    back_image_url: row.back_image_url,
+    front_image_url: row.front_image_url,
+    caption: asString(row.caption, ""),
+    location: asString(row.location, ""),
+    is_late: Boolean(row.is_late),
+    late_minutes:
+      typeof row.late_minutes === "number" ? row.late_minutes : 0,
+    created_at: row.created_at,
+    author: normalizeProfile(row.author, row.user_id),
+    reactions,
+    comments,
   };
 }

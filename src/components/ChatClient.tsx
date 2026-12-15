@@ -53,6 +53,7 @@ import { MentionText } from "@/components/MentionText";
 interface ChatClientProps {
   initialMessages: ChatMessageWithMeta[];
   currentProfile: Profile | null;
+  embedded?: boolean;
 }
 
 interface TypingPayload {
@@ -80,6 +81,7 @@ function formatTypingBanner(names: string[]): string {
 export function ChatClient({
   initialMessages,
   currentProfile,
+  embedded = false,
 }: ChatClientProps) {
   const [messages, setMessages] =
     useState<ChatMessageWithMeta[]>(initialMessages);
@@ -838,7 +840,13 @@ export function ChatClient({
   const extraOnlineCount = Math.max(0, onlineUsers.length - 8);
 
   return (
-    <div className="flex h-[calc(100dvh-56px)] flex-col md:h-screen">
+    <div
+      className={
+        embedded
+          ? "flex min-h-0 flex-1 flex-col"
+          : "flex h-[calc(100dvh-56px)] flex-col md:h-screen"
+      }
+    >
       {/* Cabecera + conectados en vivo */}
       <header className="shrink-0 border-b border-[#2f3336] bg-[#000000]/90 backdrop-blur-md">
         <div className="flex items-center justify-between px-4 py-3">

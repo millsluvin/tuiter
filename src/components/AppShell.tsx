@@ -3,7 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Home, LogOut, MessagesSquare, User, Users } from "lucide-react";
+import {
+  Bell,
+  Camera,
+  Home,
+  LogOut,
+  MessagesSquare,
+  User,
+  Users,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { getProfileDisplayName } from "@/lib/utils";
 import type { Profile } from "@/types/database";
@@ -34,6 +42,7 @@ export function AppShell({
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   const isChat = pathname === "/chat";
+  const isReal = pathname === "/real";
   const isHome = pathname === "/";
   const isNotifications = pathname === "/notifications";
   const currentUserId = currentProfile?.id ?? null;
@@ -291,6 +300,17 @@ export function AppShell({
                 </div>
                 <span className="hidden xl:inline">Chat</span>
               </Link>
+
+              <Link
+                href="/real"
+                prefetch={true}
+                className={`touch-manipulation flex items-center justify-center gap-4 rounded-full px-3.5 py-3 text-[17px] transition hover:bg-[#16181c] xl:justify-start ${
+                  isReal ? "font-bold text-white" : "font-normal text-[#e7e9ea]"
+                }`}
+              >
+                <Camera className={`h-6 w-6 ${isReal ? "text-[#1d9bf0]" : ""}`} />
+                <span className="hidden xl:inline">Tuiter Real</span>
+              </Link>
             </nav>
           </div>
 
@@ -447,7 +467,7 @@ export function AppShell({
         <Link
           href="/"
           prefetch={true}
-          className={`touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
+          className={`touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] ${
             isHome ? "font-semibold text-[#1d9bf0]" : "text-[#71767b]"
           }`}
         >
@@ -455,12 +475,41 @@ export function AppShell({
           <span>Inicio</span>
         </Link>
 
+        <Link
+          href="/real"
+          prefetch={true}
+          className={`touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] ${
+            isReal ? "font-semibold text-[#1d9bf0]" : "text-[#71767b]"
+          }`}
+        >
+          <Camera className="h-5 w-5" />
+          <span>Real</span>
+        </Link>
+
+        <Link
+          href="/chat"
+          prefetch={true}
+          className={`touch-manipulation relative flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] ${
+            isChat ? "font-semibold text-[#1d9bf0]" : "text-[#71767b]"
+          }`}
+        >
+          <div className="relative">
+            <MessagesSquare className="h-5 w-5" />
+            {unreadChatCount > 0 && (
+              <span className="absolute -right-1.5 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-[#1d9bf0] px-1 text-[9px] font-bold text-white">
+                {unreadChatCount > 9 ? "9+" : unreadChatCount}
+              </span>
+            )}
+          </div>
+          <span>Chat</span>
+        </Link>
+
         {currentProfile ? (
           <>
             <Link
               href="/notifications"
               prefetch={true}
-              className={`touch-manipulation relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
+              className={`touch-manipulation relative flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] ${
                 isNotifications
                   ? "font-semibold text-[#1d9bf0]"
                   : "text-[#71767b]"
@@ -480,7 +529,7 @@ export function AppShell({
             <Link
               href={`/profile/${currentProfile.id}`}
               prefetch={true}
-              className={`touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
+              className={`touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[11px] ${
                 isOwnProfile
                   ? "font-semibold text-[#1d9bf0]"
                   : "text-[#71767b]"
@@ -489,34 +538,6 @@ export function AppShell({
               <User className="h-5 w-5" />
               <span>Perfil</span>
             </Link>
-
-            <Link
-              href="/chat"
-              prefetch={true}
-              className={`touch-manipulation relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] ${
-                isChat ? "font-semibold text-[#1d9bf0]" : "text-[#71767b]"
-              }`}
-            >
-              <div className="relative">
-                <MessagesSquare className="h-5 w-5" />
-                {unreadChatCount > 0 && (
-                  <span className="absolute -right-1.5 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-[#1d9bf0] px-1 text-[9px] font-bold text-white">
-                    {unreadChatCount > 9 ? "9+" : unreadChatCount}
-                  </span>
-                )}
-              </div>
-              <span>Chat</span>
-            </Link>
-
-            <button
-              type="button"
-              onClick={handleSignOut}
-              disabled={signingOut}
-              className="touch-manipulation flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] text-[#71767b] hover:text-rose-400"
-            >
-              <LogOut className="h-5 w-5" />
-              <span>{signingOut ? "Saliendo" : "Salir"}</span>
-            </button>
           </>
         ) : (
           <DiscordLoginButton compact />

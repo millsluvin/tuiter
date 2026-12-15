@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface AvatarProps {
   src: string | null | undefined;
@@ -49,6 +49,10 @@ export function Avatar({
 }: AvatarProps) {
   const [failed, setFailed] = useState(false);
   const sizeClass = SIZE_CLASSES[size];
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (src && !failed) {
     return (

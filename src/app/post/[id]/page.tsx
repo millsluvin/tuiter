@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { getShellContext } from "@/lib/data";
 import { attachQuotedPosts } from "@/lib/post-actions";
@@ -11,6 +12,7 @@ import {
   type RawPostRow,
   type RawReplyRow,
 } from "@/types/database";
+import PostLoading from "@/app/post/[id]/loading";
 import { AppShell } from "@/components/AppShell";
 import { PostDetailClient } from "@/components/PostDetailClient";
 import { SetupRequired } from "@/components/SetupRequired";
@@ -21,12 +23,9 @@ interface PostPageProps {
   params: Promise<{ id: string }>;
 }
 
-export default async function PostPage({ params }: PostPageProps) {
-  if (!isSupabaseConfigured()) {
-    return <SetupRequired />;
-  }
+async function PostDetailLoader({ id }: { id: string }) {
+  const supabase = await createClient();
 
-  const { id } = await params;
   const [
     {
       currentProfile,
@@ -35,10 +34,10 @@ export default async function PostPage({ params }: PostPageProps) {
       bookmarkedPostIds,
       unreadNotificationsCount,
     },
-    supabase,
-  ] = await Promise.all([getShellContext(), createClient()]);
-
-  const [{ data: rawPost }, { data: rawReplies }] = await Promise.all([
+    { data: rawPost },
+    { data: rawReplies },
+  ] = await Promise.all([
+    getShellContext(supabase),
     supabase
       .from("posts")
       .select(POST_SELECT_FIELDS)
@@ -62,11 +61,11 @@ export default async function PostPage({ params }: PostPageProps) {
     currentUserId,
     bookmarkedSet
   );
-  const [initialPost] = await attachQuotedPosts(
-    supabase,
-    [basePost],
-    currentUserId
-  );
+
+  const initialPost = basePost.quoted_post_id
+    ? ((await attachQuotedPosts(supabase, [basePost], currentUserId))[0] ??
+      basePost)
+    : basePost;
 
   const initialReplies = (rawReplies ?? []).map((row) =>
     normalizeReplyRow(row as unknown as RawReplyRow)
@@ -80,10 +79,24 @@ export default async function PostPage({ params }: PostPageProps) {
       followingIds={followingIds}
     >
       <PostDetailClient
-        initialPost={initialPost ?? basePost}
+        initialPost={initialPost}
         initialReplies={initialReplies}
         currentProfile={currentProfile}
       />
     </AppShell>
+  );
+}
+
+export default async function PostPage({ params }: PostPageProps) {
+  if (!isSupabaseConfigured()) {
+    return <SetupRequired />;
+  }
+
+  const { id } = await params;
+
+  return (
+    <Suspense fallback={<PostLoading />}>
+      <PostDetailLoader id={id} />
+    </Suspense>
   );
 }

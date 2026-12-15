@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Bookmark,
   Check,
+  ChevronDown,
+  ChevronRight,
   Heart,
   Loader2,
   MessageCircle,
@@ -14,11 +16,13 @@ import {
   Pin,
   Quote,
   Repeat2,
+  Reply,
   Trash2,
   VenetianMask,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { primePostCache } from "@/lib/post-cache";
 import {
   addLikeToPost,
   addRetweetToPost,
@@ -85,6 +89,15 @@ export function PostDetailClient({
   >(null);
   const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
 
+  // Respuestas anidadas (hilos)
+  const [activeParentReply, setActiveParentReply] =
+    useState<ReplyWithAuthor | null>(null);
+  const [nestedReplyText, setNestedReplyText] = useState("");
+  const [submittingNestedReply, setSubmittingNestedReply] = useState(false);
+  const [collapsedThreads, setCollapsedThreads] = useState<Set<string>>(
+    () => new Set()
+  );
+
   const [pinnedPostId, setPinnedPostId] = useState<string | null>(
     currentProfile?.pinned_post_id ?? null
   );
@@ -116,6 +129,7 @@ export function PostDetailClient({
   useEffect(() => {
     setPost(initialPost);
     setEditDraft(initialPost.content);
+    primePostCache(initialPost);
   }, [initialPost]);
 
   useEffect(() => {
@@ -175,7 +189,20 @@ export function PostDetailClient({
         (payload) => {
           const deletedId = (payload.old as { id?: string }).id;
           if (!deletedId) return;
-          setReplies((prev) => prev.filter((r) => r.id !== deletedId));
+          setReplies((prev) => {
+            const toRemove = new Set<string>([deletedId]);
+            let added = true;
+            while (added) {
+              added = false;
+              for (const r of prev) {
+                if (r.parent_id && toRemove.has(r.parent_id) && !toRemove.has(r.id)) {
+                  toRemove.add(r.id);
+                  added = true;
+                }
+              }
+            }
+            return prev.filter((r) => !toRemove.has(r.id));
+          });
         }
       )
       .on(
@@ -595,6 +622,66 @@ export function PostDetailClient({
     }
   }
 
+  async function handleNestedReplySubmit(
+    event: React.FormEvent,
+    parentReply: ReplyWithAuthor
+  ) {
+    event.preventDefault();
+    if (
+      !currentProfile ||
+      !nestedReplyText.trim() ||
+      submittingNestedReply ||
+      nestedReplyText.length > MAX_POST_LENGTH
+    ) {
+      return;
+    }
+
+    setSubmittingNestedReply(true);
+    setFeedback(null);
+
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("replies")
+        .insert({
+          post_id: post.id,
+          user_id: currentProfile.id,
+          parent_id: parentReply.id,
+          content: nestedReplyText.trim(),
+        })
+        .select(REPLY_SELECT_FIELDS)
+        .single();
+
+      if (error || !data) {
+        throw new Error(
+          error?.message
+            ? `No se pudo enviar la respuesta: ${error.message}`
+            : "No se pudo enviar la respuesta."
+        );
+      }
+
+      const createdReply = normalizeReplyRow(data as unknown as RawReplyRow);
+      setReplies((prev) => {
+        if (prev.some((r) => r.id === createdReply.id)) return prev;
+        return [...prev, createdReply];
+      });
+      setCollapsedThreads((prev) => {
+        if (!prev.has(parentReply.id)) return prev;
+        const next = new Set(prev);
+        next.delete(parentReply.id);
+        return next;
+      });
+      setNestedReplyText("");
+      setActiveParentReply(null);
+    } catch (err) {
+      setFeedback(
+        err instanceof Error ? err.message : "Error al enviar la respuesta."
+      );
+    } finally {
+      setSubmittingNestedReply(false);
+    }
+  }
+
   async function handleDeleteReply(replyId: string) {
     if (!currentUserId) return;
     setDeletingReplyId(replyId);
@@ -614,7 +701,314 @@ export function PostDetailClient({
       return;
     }
 
-    setReplies((prev) => prev.filter((r) => r.id !== replyId));
+    setReplies((prev) => {
+      const toRemove = new Set<string>([replyId]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const r of prev) {
+          if (r.parent_id && toRemove.has(r.parent_id) && !toRemove.has(r.id)) {
+            toRemove.add(r.id);
+            added = true;
+          }
+        }
+      }
+      return prev.filter((r) => !toRemove.has(r.id));
+    });
+  }
+
+  const { rootReplies, childrenByParentId, replyById } = useMemo(() => {
+    const mapById = new Map<string, ReplyWithAuthor>();
+    for (const item of replies) {
+      mapById.set(item.id, item);
+    }
+
+    const roots: ReplyWithAuthor[] = [];
+    const childrenMap = new Map<string, ReplyWithAuthor[]>();
+
+    for (const item of replies) {
+      if (item.parent_id && mapById.has(item.parent_id)) {
+        const list = childrenMap.get(item.parent_id) ?? [];
+        list.push(item);
+        childrenMap.set(item.parent_id, list);
+      } else {
+        roots.push(item);
+      }
+    }
+
+    return {
+      rootReplies: roots,
+      childrenByParentId: childrenMap,
+      replyById: mapById,
+    };
+  }, [replies]);
+
+  function countDescendants(replyId: string): number {
+    const direct = childrenByParentId.get(replyId) ?? [];
+    let total = direct.length;
+    for (const child of direct) {
+      total += countDescendants(child.id);
+    }
+    return total;
+  }
+
+  function toggleCollapseThread(replyId: string) {
+    setCollapsedThreads((prev) => {
+      const next = new Set(prev);
+      if (next.has(replyId)) {
+        next.delete(replyId);
+      } else {
+        next.add(replyId);
+      }
+      return next;
+    });
+  }
+
+  function renderReplyNode(
+    reply: ReplyWithAuthor,
+    depth: number,
+    hasNextSibling: boolean
+  ) {
+    const replyAuthorName = getProfileDisplayName(reply.author);
+    const isReplyOwner = currentUserId === reply.user_id;
+    const isConfirming = confirmDeleteReplyId === reply.id;
+    const parentReply = reply.parent_id ? replyById.get(reply.parent_id) : null;
+    const children = childrenByParentId.get(reply.id) ?? [];
+    const totalDescendants = countDescendants(reply.id);
+    const isCollapsed = collapsedThreads.has(reply.id);
+    const hasExpandedChildren = children.length > 0 && !isCollapsed;
+    const isReplyingHere = activeParentReply?.id === reply.id;
+    const isNested = depth > 0;
+    const nestedRemaining = MAX_POST_LENGTH - nestedReplyText.length;
+
+    return (
+      <div
+        key={reply.id}
+        className={
+          isNested
+            ? "relative"
+            : "border-b border-zinc-800/80 px-4 py-3.5 md:border-[#2f3336]"
+        }
+      >
+        <div className="flex gap-3">
+          {/* Avatar + línea vertical conectora estilo X */}
+          <div className="flex flex-col items-center">
+            <Link
+              href={`/profile/${reply.author.id}`}
+              prefetch={true}
+              className="shrink-0"
+            >
+              <Avatar
+                src={reply.author.avatar_url}
+                alt={replyAuthorName}
+                size={isNested ? "sm" : "md"}
+              />
+            </Link>
+            {(hasExpandedChildren || (isNested && hasNextSibling)) && (
+              <div className="mt-1.5 w-0.5 flex-1 rounded-full bg-[#2f3336]" />
+            )}
+          </div>
+
+          <div className={`min-w-0 flex-1 ${isNested ? "pb-3" : ""}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
+                <Link
+                  href={`/profile/${reply.author.id}`}
+                  prefetch={true}
+                  className="truncate font-bold text-white hover:underline"
+                >
+                  {replyAuthorName}
+                </Link>
+                <Link
+                  href={`/profile/${reply.author.id}`}
+                  prefetch={true}
+                  className="truncate text-[#71767b]"
+                >
+                  @{reply.author.username}
+                </Link>
+                <span className="text-[#71767b]">·</span>
+                <span className="shrink-0 text-[#71767b]">
+                  {formatRelativeTime(reply.created_at)}
+                </span>
+              </div>
+
+              {isReplyOwner && !isConfirming && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteReplyId(reply.id)}
+                  aria-label="Borrar respuesta"
+                  className="rounded-full p-1.5 text-[#71767b] transition hover:bg-rose-500/10 hover:text-rose-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {parentReply && (
+              <p className="mt-0.5 text-xs text-[#71767b]">
+                En respuesta a{" "}
+                <Link
+                  href={`/profile/${parentReply.author.id}`}
+                  className="text-[#1d9bf0] hover:underline"
+                >
+                  @{parentReply.author.username}
+                </Link>
+              </p>
+            )}
+
+            {isConfirming && (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs">
+                <span className="text-rose-200">¿Borrar esta respuesta?</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteReplyId(null)}
+                    className="rounded-full px-2 py-0.5 text-[#e7e9ea] hover:bg-white/10"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteReply(reply.id)}
+                    disabled={deletingReplyId === reply.id}
+                    className="rounded-full bg-rose-600 px-2.5 py-0.5 font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                  >
+                    {deletingReplyId === reply.id ? "Borrando..." : "Borrar"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-normal text-[#e7e9ea]">
+              <MentionText text={reply.content} />
+            </p>
+
+            {/* Acciones de la respuesta */}
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#71767b]">
+              {currentProfile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isReplyingHere) {
+                      setActiveParentReply(null);
+                      setNestedReplyText("");
+                    } else {
+                      setActiveParentReply(reply);
+                      setNestedReplyText("");
+                    }
+                  }}
+                  className={`touch-manipulation inline-flex items-center gap-1 rounded-full px-2 py-1 transition ${
+                    isReplyingHere
+                      ? "bg-[#1d9bf0]/15 font-semibold text-[#1d9bf0]"
+                      : "hover:bg-[#1d9bf0]/10 hover:text-[#1d9bf0]"
+                  }`}
+                >
+                  <Reply className="h-3.5 w-3.5" />
+                  <span>Responder</span>
+                </button>
+              )}
+
+              {children.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => toggleCollapseThread(reply.id)}
+                  className="touch-manipulation inline-flex items-center gap-1 rounded-full px-2 py-1 font-medium text-[#1d9bf0] transition hover:bg-[#1d9bf0]/10"
+                >
+                  {isCollapsed ? (
+                    <>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                      <span>
+                        Ver {totalDescendants}{" "}
+                        {totalDescendants === 1 ? "respuesta" : "respuestas"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      <span>
+                        Ocultar {totalDescendants}{" "}
+                        {totalDescendants === 1 ? "respuesta" : "respuestas"}
+                      </span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* Caja rápida para responder a este comentario */}
+            {isReplyingHere && currentProfile && (
+              <form
+                onSubmit={(e) => handleNestedReplySubmit(e, reply)}
+                className="mt-2.5 rounded-2xl border border-[#2f3336] bg-[#16181c]/70 p-3"
+              >
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#71767b]">
+                  <span>
+                    En respuesta a{" "}
+                    <strong className="text-[#1d9bf0]">
+                      @{reply.author.username}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveParentReply(null);
+                      setNestedReplyText("");
+                    }}
+                    aria-label="Cerrar respuesta"
+                    className="rounded-full p-0.5 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <textarea
+                  value={nestedReplyText}
+                  onChange={(e) => setNestedReplyText(e.target.value)}
+                  maxLength={MAX_POST_LENGTH}
+                  rows={2}
+                  autoFocus
+                  placeholder={`Responde a @${reply.author.username}...`}
+                  className="w-full resize-none bg-transparent text-sm text-[#e7e9ea] placeholder:text-[#71767b] focus:outline-none"
+                />
+                <div className="mt-2 flex items-center justify-end gap-2.5">
+                  <span
+                    className={`text-xs tabular-nums ${
+                      nestedRemaining <= 20
+                        ? "text-amber-400"
+                        : "text-[#71767b]"
+                    }`}
+                  >
+                    {nestedRemaining}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={
+                      submittingNestedReply ||
+                      nestedReplyText.trim().length === 0 ||
+                      nestedReplyText.length > MAX_POST_LENGTH
+                    }
+                    className="inline-flex items-center gap-1 rounded-full bg-[#1d9bf0] px-3 py-1 text-xs font-bold text-white transition hover:bg-[#1a8cd8] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {submittingNestedReply && (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    )}
+                    <span>Responder</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Sub-hilos anidados */}
+            {hasExpandedChildren && (
+              <div className="mt-2.5">
+                {children.map((child, idx) =>
+                  renderReplyNode(child, depth + 1, idx < children.length - 1)
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const replyRemaining = MAX_POST_LENGTH - replyText.length;
@@ -1098,96 +1492,9 @@ export function PostDetailClient({
         </div>
       ) : (
         <div>
-          {replies.map((reply) => {
-            const replyAuthorName = getProfileDisplayName(reply.author);
-            const isReplyOwner = currentUserId === reply.user_id;
-            const isConfirming = confirmDeleteReplyId === reply.id;
-
-            return (
-              <div
-                key={reply.id}
-                className="border-b border-[#2f3336] px-4 py-3.5"
-              >
-                <div className="flex gap-3">
-                  <Link
-                    href={`/profile/${reply.author.id}`}
-                    className="shrink-0 self-start"
-                  >
-                    <Avatar
-                      src={reply.author.avatar_url}
-                      alt={replyAuthorName}
-                      size="md"
-                    />
-                  </Link>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5 text-sm">
-                        <Link
-                          href={`/profile/${reply.author.id}`}
-                          className="truncate font-bold text-white hover:underline"
-                        >
-                          {replyAuthorName}
-                        </Link>
-                        <Link
-                          href={`/profile/${reply.author.id}`}
-                          className="truncate text-[#71767b]"
-                        >
-                          @{reply.author.username}
-                        </Link>
-                        <span className="text-[#71767b]">·</span>
-                        <span className="shrink-0 text-[#71767b]">
-                          {formatRelativeTime(reply.created_at)}
-                        </span>
-                      </div>
-
-                      {isReplyOwner && !isConfirming && (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteReplyId(reply.id)}
-                          aria-label="Borrar respuesta"
-                          className="rounded-full p-1.5 text-[#71767b] transition hover:bg-rose-500/10 hover:text-rose-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    {isConfirming && (
-                      <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs">
-                        <span className="text-rose-200">
-                          ¿Borrar esta respuesta?
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteReplyId(null)}
-                            className="rounded-full px-2 py-0.5 text-[#e7e9ea] hover:bg-white/10"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteReply(reply.id)}
-                            disabled={deletingReplyId === reply.id}
-                            className="rounded-full bg-rose-600 px-2.5 py-0.5 font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-                          >
-                            {deletingReplyId === reply.id
-                              ? "Borrando..."
-                              : "Borrar"}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-normal text-[#e7e9ea]">
-                      <MentionText text={reply.content} />
-                    </p>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          {rootReplies.map((reply, idx) =>
+            renderReplyNode(reply, 0, idx < rootReplies.length - 1)
+          )}
         </div>
       )}
 
