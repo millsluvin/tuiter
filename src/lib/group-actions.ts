@@ -133,54 +133,43 @@ export async function fetchVisibleChatGroups(
   const rows = rawGroups as unknown as RawChatGroupRow[];
   if (rows.length === 0) return [];
 
-  const lastMessages = await Promise.all(
-    rows.map(async (group) => {
-      const { data } = await supabase
-        .from("chat_group_messages")
-        .select(
-          `
-          id,
-          user_id,
-          content,
-          created_at,
-          author:profiles!user_id (
-            id,
-            username,
-            display_name
-          )
-        `
-        )
-        .eq("group_id", group.id)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+  const groupIds = rows.map((group) => group.id);
+  const { data: recentMessages } = await supabase
+    .from("chat_group_messages")
+    .select(
+      `
+      id,
+      group_id,
+      user_id,
+      content,
+      created_at,
+      author:profiles!user_id (
+        id,
+        username,
+        display_name
+      )
+    `
+    )
+    .in("group_id", groupIds)
+    .order("created_at", { ascending: false })
+    .limit(Math.min(groupIds.length * 4, 200));
 
-      if (!data) {
-        return [group.id, null] as const;
-      }
+  const lastMessageMap = new Map<string, ChatGroupWithMeta["last_message"]>();
+  for (const msg of recentMessages ?? []) {
+    const gid = String(msg.group_id);
+    if (lastMessageMap.has(gid)) continue;
 
-      const authorRaw = Array.isArray(data.author)
-        ? data.author[0]
-        : data.author;
-      const authorProfile = normalizeProfile(authorRaw, String(data.user_id));
+    const authorRaw = Array.isArray(msg.author) ? msg.author[0] : msg.author;
+    const authorProfile = normalizeProfile(authorRaw, String(msg.user_id));
 
-      return [
-        group.id,
-        {
-          id: String(data.id),
-          user_id: String(data.user_id),
-          content: String(data.content),
-          created_at: String(data.created_at),
-          sender_name: getProfileDisplayName(authorProfile),
-        },
-      ] as const;
-    })
-  );
-
-  const lastMessageMap = new Map<
-    string,
-    ChatGroupWithMeta["last_message"]
-  >(lastMessages);
+    lastMessageMap.set(gid, {
+      id: String(msg.id),
+      user_id: String(msg.user_id),
+      content: String(msg.content),
+      created_at: String(msg.created_at),
+      sender_name: getProfileDisplayName(authorProfile),
+    });
+  }
 
   return rows.map((row) =>
     normalizeChatGroupRow(
@@ -350,8 +339,15 @@ export async function inviteUsersToGroup(params: {
   groupId: string;
   inviterId: string;
   inviteeIds: string[];
+  skipExistingCheck?: boolean;
 }): Promise<{ sentCount: number; error: string | null }> {
-  const { supabase, groupId, inviterId, inviteeIds } = params;
+  const {
+    supabase,
+    groupId,
+    inviterId,
+    inviteeIds,
+    skipExistingCheck = false,
+  } = params;
   const uniqueTargets = Array.from(
     new Set(inviteeIds.filter((id) => Boolean(id) && id !== inviterId))
   );
@@ -360,28 +356,32 @@ export async function inviteUsersToGroup(params: {
     return { sentCount: 0, error: null };
   }
 
-  const [{ data: existingMembers }, { data: pendingInvites }] = await Promise.all([
-    supabase
-      .from("chat_group_members")
-      .select("user_id")
-      .eq("group_id", groupId),
-    supabase
-      .from("chat_group_invites")
-      .select("invitee_id")
-      .eq("group_id", groupId)
-      .eq("status", "pending"),
-  ]);
+  let toInvite = uniqueTargets;
+  if (!skipExistingCheck) {
+    const [{ data: existingMembers }, { data: pendingInvites }] =
+      await Promise.all([
+        supabase
+          .from("chat_group_members")
+          .select("user_id")
+          .eq("group_id", groupId),
+        supabase
+          .from("chat_group_invites")
+          .select("invitee_id")
+          .eq("group_id", groupId)
+          .eq("status", "pending"),
+      ]);
 
-  const memberSet = new Set(
-    (existingMembers ?? []).map((row) => String(row.user_id))
-  );
-  const pendingSet = new Set(
-    (pendingInvites ?? []).map((row) => String(row.invitee_id))
-  );
+    const memberSet = new Set(
+      (existingMembers ?? []).map((row) => String(row.user_id))
+    );
+    const pendingSet = new Set(
+      (pendingInvites ?? []).map((row) => String(row.invitee_id))
+    );
 
-  const toInvite = uniqueTargets.filter(
-    (uid) => !memberSet.has(uid) && !pendingSet.has(uid)
-  );
+    toInvite = uniqueTargets.filter(
+      (uid) => !memberSet.has(uid) && !pendingSet.has(uid)
+    );
+  }
 
   if (toInvite.length === 0) {
     return { sentCount: 0, error: null };

@@ -38,7 +38,10 @@ import { ChatClient } from "@/components/ChatClient";
 import { CreateGroupModal } from "@/components/CreateGroupModal";
 import { DiscordLoginButton } from "@/components/DiscordLoginButton";
 import { DmRoomView } from "@/components/DmRoomView";
-import { GroupChatRoomClient } from "@/components/GroupChatRoomClient";
+import {
+  GroupChatRoomClient,
+  seedEmptyGroupMessagesCache,
+} from "@/components/GroupChatRoomClient";
 
 export type ChatSectionTab = "group" | "dm";
 
@@ -121,6 +124,11 @@ export function ChatHubClient({
   const handledTargetUserRef = useRef<string | null>(null);
   const currentUserId = currentProfile?.id ?? null;
   const activeRoomKey = getRoomKey(selectedRoom);
+  const activeRoomKeyRef = useRef(activeRoomKey);
+  activeRoomKeyRef.current = activeRoomKey;
+
+  const ignoreMemberRefreshUntilRef = useRef(0);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const memberById = useMemo(() => {
     const map = new Map<string, Profile>();
@@ -132,6 +140,9 @@ export function ChatHubClient({
     }
     return map;
   }, [allMembers, currentProfile]);
+
+  const memberByIdRef = useRef(memberById);
+  memberByIdRef.current = memberById;
 
   useEffect(() => {
     setGroups(initialGroups);
@@ -156,6 +167,16 @@ export function ChatHubClient({
     setGroups(nextGroups);
     setPendingInvites(nextInvites);
   }, [currentUserId]);
+
+  const scheduleRefreshGroupsAndInvites = useCallback(() => {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      void refreshGroupsAndInvites();
+    }, 350);
+  }, [refreshGroupsAndInvites]);
 
   const clearRoomUnread = useCallback((roomKey: string) => {
     setUnreadByRoom((prev) => {
@@ -250,7 +271,7 @@ export function ChatHubClient({
             created_at?: string;
           } | null;
           if (!row?.id || !row.user_id) return;
-          const author = memberById.get(row.user_id);
+          const author = memberByIdRef.current.get(row.user_id);
           setGeneralLastPreview({
             sender: author ? getProfileDisplayName(author) : "Alguien",
             content: row.content ?? "",
@@ -259,7 +280,7 @@ export function ChatHubClient({
 
           if (
             row.user_id !== currentUserId &&
-            activeRoomKey !== "general"
+            activeRoomKeyRef.current !== "general"
           ) {
             setUnreadByRoom((prev) => ({
               ...prev,
@@ -285,7 +306,7 @@ export function ChatHubClient({
           } | null;
           if (!row?.id || !row.group_id || !row.user_id) return;
 
-          const author = memberById.get(row.user_id);
+          const author = memberByIdRef.current.get(row.user_id);
           const senderName = author
             ? getProfileDisplayName(author)
             : "Alguien";
@@ -316,7 +337,10 @@ export function ChatHubClient({
           );
 
           const targetKey = `group:${row.group_id}`;
-          if (row.user_id !== currentUserId && activeRoomKey !== targetKey) {
+          if (
+            row.user_id !== currentUserId &&
+            activeRoomKeyRef.current !== targetKey
+          ) {
             setUnreadByRoom((prev) => ({
               ...prev,
               [targetKey]: (prev[targetKey] ?? 0) + 1,
@@ -366,7 +390,10 @@ export function ChatHubClient({
           );
 
           const targetKey = `dm:${row.conversation_id}`;
-          if (row.sender_id !== currentUserId && activeRoomKey !== targetKey) {
+          if (
+            row.sender_id !== currentUserId &&
+            activeRoomKeyRef.current !== targetKey
+          ) {
             setUnreadByRoom((prev) => ({
               ...prev,
               [targetKey]: (prev[targetKey] ?? 0) + 1,
@@ -386,7 +413,7 @@ export function ChatHubClient({
             filter: `invitee_id=eq.${currentUserId}`,
           },
           () => {
-            void refreshGroupsAndInvites();
+            scheduleRefreshGroupsAndInvites();
           }
         )
         .on(
@@ -397,7 +424,10 @@ export function ChatHubClient({
             table: "chat_group_members",
           },
           () => {
-            void refreshGroupsAndInvites();
+            if (Date.now() < ignoreMemberRefreshUntilRef.current) {
+              return;
+            }
+            scheduleRefreshGroupsAndInvites();
           }
         );
     }
@@ -405,9 +435,13 @@ export function ChatHubClient({
     channel.subscribe();
 
     return () => {
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
       void supabase.removeChannel(channel);
     };
-  }, [activeRoomKey, currentUserId, memberById, refreshGroupsAndInvites]);
+  }, [currentUserId, scheduleRefreshGroupsAndInvites]);
 
   async function handleAcceptInvite(invite: ChatGroupInviteWithMeta) {
     if (!currentUserId || handlingInviteId) return;
@@ -1139,6 +1173,8 @@ export function ChatHubClient({
           allMembers={allMembers}
           onClose={() => setShowCreateModal(false)}
           onCreated={(createdGroup) => {
+            ignoreMemberRefreshUntilRef.current = Date.now() + 1500;
+            seedEmptyGroupMessagesCache(createdGroup.id);
             setGroups((prev) => {
               const withoutDup = prev.filter((g) => g.id !== createdGroup.id);
               return [createdGroup, ...withoutDup];

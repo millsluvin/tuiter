@@ -20,12 +20,9 @@ import {
 } from "@/lib/group-actions";
 import { getProfileDisplayName } from "@/lib/utils";
 import {
-  CHAT_GROUP_SELECT_FIELDS,
-  normalizeChatGroupRow,
   type ChatGroupColor,
   type ChatGroupWithMeta,
   type Profile,
-  type RawChatGroupRow,
 } from "@/types/database";
 import { Avatar } from "@/components/Avatar";
 
@@ -53,6 +50,10 @@ export function CreateGroupModal({
   const [error, setError] = useState<string | null>(null);
 
   const selectedColorMeta = getGroupColorMeta(color);
+  const selectedUserIdSet = useMemo(
+    () => new Set(selectedUserIds),
+    [selectedUserIds]
+  );
 
   const filteredMembers = useMemo(() => {
     const term = memberSearch.trim().toLowerCase();
@@ -101,7 +102,7 @@ export function CreateGroupModal({
         is_private: isPrivate,
         created_by: currentProfile.id,
       })
-      .select("id")
+      .select("id, created_at, updated_at")
       .single();
 
     if (createError || !insertedGroup?.id) {
@@ -115,77 +116,59 @@ export function CreateGroupModal({
     }
 
     const groupId = String(insertedGroup.id);
+    const createdAt =
+      typeof insertedGroup.created_at === "string"
+        ? insertedGroup.created_at
+        : new Date().toISOString();
+    const updatedAt =
+      typeof insertedGroup.updated_at === "string"
+        ? insertedGroup.updated_at
+        : createdAt;
 
-    // Respaldo idempotente por si el trigger aún no terminó o ya insertó al owner
-    await supabase.from("chat_group_members").upsert(
-      {
-        group_id: groupId,
-        user_id: currentProfile.id,
-        role: "owner",
-      },
-      { onConflict: "group_id,user_id" }
-    );
+    const createdGroup: ChatGroupWithMeta = {
+      id: groupId,
+      name: cleanName,
+      description: cleanDescription,
+      emoji,
+      color,
+      is_private: isPrivate,
+      created_by: currentProfile.id,
+      created_at: createdAt,
+      updated_at: updatedAt,
+      member_count: 1,
+      is_member: true,
+      my_role: "owner",
+      members: [
+        {
+          id: `owner-${groupId}`,
+          group_id: groupId,
+          user_id: currentProfile.id,
+          role: "owner",
+          joined_at: createdAt,
+          profile: currentProfile,
+        },
+      ],
+      last_message: null,
+    };
 
-    let invitedCount = 0;
+    // Enviamos invitaciones en segundo plano sin bloquear la apertura instantánea del grupo
     if (selectedUserIds.length > 0) {
-      const inviteResult = await inviteUsersToGroup({
+      void inviteUsersToGroup({
         supabase,
         groupId,
         inviterId: currentProfile.id,
         inviteeIds: selectedUserIds,
+        skipExistingCheck: true,
       });
-      invitedCount = inviteResult.sentCount;
     }
-
-    const { data: hydratedGroup, error: fetchError } = await supabase
-      .from("chat_groups")
-      .select(CHAT_GROUP_SELECT_FIELDS)
-      .eq("id", groupId)
-      .single();
 
     setSubmitting(false);
-
-    if (fetchError || !hydratedGroup) {
-      const fallbackGroup: ChatGroupWithMeta = {
-        id: groupId,
-        name: cleanName,
-        description: cleanDescription,
-        emoji,
-        color,
-        is_private: isPrivate,
-        created_by: currentProfile.id,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        member_count: 1,
-        is_member: true,
-        my_role: "owner",
-        members: [
-          {
-            id: `owner-${groupId}`,
-            group_id: groupId,
-            user_id: currentProfile.id,
-            role: "owner",
-            joined_at: new Date().toISOString(),
-            profile: currentProfile,
-          },
-        ],
-        last_message: null,
-      };
-      onCreated(fallbackGroup, invitedCount);
-      return;
-    }
-
-    const normalized = normalizeChatGroupRow(
-      hydratedGroup as unknown as RawChatGroupRow,
-      currentProfile.id,
-      null
-    );
-    onCreated(normalized, invitedCount);
+    onCreated(createdGroup, selectedUserIds.length);
   }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -412,7 +395,7 @@ export function CreateGroupModal({
                   </p>
                 ) : (
                   filteredMembers.map((member) => {
-                    const isSelected = selectedUserIds.includes(member.id);
+                    const isSelected = selectedUserIdSet.has(member.id);
                     const display = getProfileDisplayName(member);
 
                     return (

@@ -64,6 +64,13 @@ interface TypingPayload {
 }
 
 const GROUPING_WINDOW_MS = 2 * 60 * 1000;
+const groupMessagesCache = new Map<string, ChatGroupMessageWithMeta[]>();
+
+export function seedEmptyGroupMessagesCache(groupId: string) {
+  if (!groupMessagesCache.has(groupId)) {
+    groupMessagesCache.set(groupId, []);
+  }
+}
 
 function formatTypingBanner(names: string[]): string | null {
   if (names.length === 0) return null;
@@ -81,8 +88,12 @@ export function GroupChatRoomClient({
   onGroupLeftOrDeleted,
   onMessageSent,
 }: GroupChatRoomClientProps) {
-  const [messages, setMessages] = useState<ChatGroupMessageWithMeta[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [messages, setMessages] = useState<ChatGroupMessageWithMeta[]>(
+    () => groupMessagesCache.get(group.id) ?? []
+  );
+  const [loading, setLoading] = useState(
+    () => !groupMessagesCache.has(group.id) && group.last_message !== null
+  );
   const [draft, setDraft] = useState("");
   const [replyingTo, setReplyingTo] =
     useState<ChatGroupMessageWithMeta | null>(null);
@@ -127,9 +138,21 @@ export function GroupChatRoomClient({
     setShowScrollBottom(!nearBottom);
   }
 
+  const hasLastMessageRef = useRef(group.last_message !== null);
+  hasLastMessageRef.current = group.last_message !== null;
+
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const cached = groupMessagesCache.get(group.id);
+    if (cached) {
+      setMessages(cached);
+      setLoading(false);
+      requestAnimationFrame(() => scrollToBottom("auto"));
+    } else {
+      setMessages([]);
+      setLoading(hasLastMessageRef.current);
+    }
+
     setFeedback(null);
     setReplyingTo(null);
     setTypingUsers({});
@@ -138,6 +161,7 @@ export function GroupChatRoomClient({
       const supabase = createClient();
       const loaded = await fetchGroupMessages(supabase, group.id);
       if (!active) return;
+      groupMessagesCache.set(group.id, loaded);
       setMessages(loaded);
       setLoading(false);
       requestAnimationFrame(() => scrollToBottom("auto"));
@@ -188,7 +212,9 @@ export function GroupChatRoomClient({
               });
             }
             const nextMsg = normalizeChatGroupMessageRow(rawRow, replyMap);
-            return [...prev, nextMsg];
+            const nextList = [...prev, nextMsg];
+            groupMessagesCache.set(group.id, nextList);
+            return nextList;
           });
 
           if (isNearBottomRef.current) {
@@ -207,15 +233,17 @@ export function GroupChatRoomClient({
         (payload) => {
           const oldId = (payload.old as { id?: string } | null)?.id;
           if (!oldId) return;
-          setMessages((prev) =>
-            prev
+          setMessages((prev) => {
+            const nextList = prev
               .filter((m) => m.id !== oldId)
               .map((m) =>
                 m.reply_to_id === oldId
                   ? { ...m, reply_to_id: null, reply_to: null }
                   : m
-              )
-          );
+              );
+            groupMessagesCache.set(group.id, nextList);
+            return nextList;
+          });
         }
       )
       .on("broadcast", { event: "typing" }, (payload) => {
@@ -389,7 +417,9 @@ export function GroupChatRoomClient({
 
     setMessages((prev) => {
       if (prev.some((m) => m.id === sentMsg.id)) return prev;
-      return [...prev, sentMsg];
+      const nextList = [...prev, sentMsg];
+      groupMessagesCache.set(group.id, nextList);
+      return nextList;
     });
 
     onMessageSent?.(group.id, {
@@ -420,15 +450,17 @@ export function GroupChatRoomClient({
       return;
     }
 
-    setMessages((prev) =>
-      prev
+    setMessages((prev) => {
+      const nextList = prev
         .filter((m) => m.id !== messageId)
         .map((m) =>
           m.reply_to_id === messageId
             ? { ...m, reply_to_id: null, reply_to: null }
             : m
-        )
-    );
+        );
+      groupMessagesCache.set(group.id, nextList);
+      return nextList;
+    });
   }
 
   function scrollToReferenced(messageId: string) {
