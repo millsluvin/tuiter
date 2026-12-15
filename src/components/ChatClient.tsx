@@ -998,8 +998,8 @@ export function ChatClient({
 
                   <div
                     id={`chat-msg-${msg.id}`}
-                    className={`group rounded-2xl px-2.5 transition hover:bg-[#16181c]/70 ${
-                      isGrouped ? "mt-0.5 py-1" : "mt-3 pt-2.5 pb-1.5"
+                    className={`group px-2.5 transition ${
+                      isGrouped ? "mt-0.5 py-1" : "mt-3 pt-2 pb-1"
                     }`}
                   >
                     {/* Referencia a mensaje respondido */}

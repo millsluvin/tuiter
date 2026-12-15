@@ -598,7 +598,7 @@ export function GroupChatRoomClient({
 
                   <div
                     id={`group-msg-${msg.id}`}
-                    className={`group relative rounded-xl px-2.5 transition hover:bg-[#16181c]/55 ${
+                    className={`group relative px-2.5 transition ${
                       isGrouped ? "py-0.5" : "mt-2 py-2"
                     }`}
                   >

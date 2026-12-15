@@ -180,8 +180,13 @@ html[data-theme] [class~="bg-[#16181c]"] {
   background-color: var(--bg-surface);
 }
 
-html[data-theme] [class*="bg-[#16181c]/"] {
+html[data-theme] [class^="bg-[#16181c]/"],
+html[data-theme] [class*=" bg-[#16181c]/"] {
   background-color: var(--bg-surface-soft);
+}
+
+html[data-theme] [class*="hover:bg-[#16181c]"]:hover {
+  background-color: var(--bg-hover);
 }
 
 html[data-theme] [class*="bg-black/2"],
@@ -195,7 +200,8 @@ html:is([data-theme="light"], [data-theme="christmas"]) [class*="border-white/"]
   border-color: var(--border-subtle);
 }
 
-html:is([data-theme="light"], [data-theme="christmas"]) [class*="bg-white/["]:not([data-theme-lock="dark"] *),
+html:is([data-theme="light"], [data-theme="christmas"]) [class^="bg-white/["]:not([data-theme-lock="dark"] *),
+html:is([data-theme="light"], [data-theme="christmas"]) [class*=" bg-white/["]:not([data-theme-lock="dark"] *),
 html:is([data-theme="light"], [data-theme="christmas"]) [class~="bg-white/10"]:not([data-theme-lock="dark"] *),
 html:is([data-theme="light"], [data-theme="christmas"]) [class~="bg-white/20"]:not([data-theme-lock="dark"] *) {
   background-color: var(--bg-surface);
@@ -284,12 +290,14 @@ html[data-theme] [class~="bg-[#1d9bf0]"] * {
   color: var(--accent-fg);
 }
 
-html[data-theme] [class*="hover:bg-[#1a8cd8]"]:hover,
-html[data-theme] [class*="hover:bg-[#1d9bf0]"]:hover {
+html[data-theme] [class~="hover:bg-[#1a8cd8]"]:hover,
+html[data-theme] [class~="hover:bg-[#1d9bf0]"]:hover {
   background-color: var(--accent-hover);
 }
 
-html[data-theme] [class*="bg-[#1d9bf0]/"] {
+html[data-theme] [class^="bg-[#1d9bf0]/"],
+html[data-theme] [class*=" bg-[#1d9bf0]/"],
+html[data-theme] [class*="hover:bg-[#1d9bf0]/"]:hover {
   background-color: var(--accent-soft);
 }
 
@@ -299,7 +307,9 @@ html[data-theme] .group:hover [class*="group-hover:text-[#1d9bf0]"] {
   color: var(--accent);
 }
 
-html[data-theme] [class*="border-[#1d9bf0]"],
+html[data-theme] [class^="border-[#1d9bf0]"],
+html[data-theme] [class*=" border-[#1d9bf0]"],
+html[data-theme] [class*="hover:border-[#1d9bf0]"]:hover,
 html[data-theme] [class*="focus:border-[#1d9bf0]"]:focus {
   border-color: var(--accent-border);
 }
