@@ -68,6 +68,7 @@ export function Avatar({
   return (
     <div
       aria-label={alt}
+      data-solid-bg="true"
       className={`${sizeClass} ${getColorClass(alt)} flex shrink-0 items-center justify-center rounded-full font-bold text-white ring-1 ring-white/10 select-none ${className}`}
     >
       {getInitials(alt)}

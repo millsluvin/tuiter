@@ -58,6 +58,7 @@ export function DiscordLoginButton({
     <div className={fullWidth ? "w-full" : "inline-flex flex-col"}>
       <button
         type="button"
+        data-solid-bg="true"
         onClick={handleLogin}
         disabled={loading}
         className={`inline-flex items-center justify-center gap-2 rounded-full bg-[#5865F2] font-semibold text-white transition hover:bg-[#4752C4] disabled:cursor-not-allowed disabled:opacity-60 ${

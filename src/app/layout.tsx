@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { getThemeInitScript } from "@/lib/theme";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
 
 const inter = Inter({
@@ -91,18 +93,20 @@ export default function RootLayout({
   return (
     <html
       lang="es"
-      className="dark bg-black"
-      style={{
-        backgroundColor: "#000000",
-        color: "#ffffff",
-        colorScheme: "dark",
-      }}
+      data-theme="dark"
+      className="dark"
+      suppressHydrationWarning
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{ __html: getThemeInitScript() }}
+        />
+      </head>
       <body
-        style={{ backgroundColor: "#000000", color: "#ffffff" }}
-        className={`${inter.className} bg-black text-white antialiased selection:bg-[#1d9bf0]/30 selection:text-white`}
+        suppressHydrationWarning
+        className={`${inter.className} bg-[var(--bg-primary)] text-[var(--text-primary)] antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--text-strong)]`}
       >
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

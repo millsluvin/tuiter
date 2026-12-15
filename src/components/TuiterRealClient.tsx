@@ -46,6 +46,7 @@ import {
   DualCameraModal,
   RealMojiCaptureModal,
 } from "@/components/RealCameraModal";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 type RealTab = "today" | "memories";
 
@@ -257,7 +258,10 @@ function RealMomentCard({
 
         {/* Overlay bloqueado si el usuario aún no subió su momento del día */}
         {isLocked && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center">
+          <div
+            data-theme-lock="dark"
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center"
+          >
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-black/75 text-white">
               <EyeOff className="h-5 w-5" />
             </div>
@@ -271,7 +275,7 @@ function RealMomentCard({
             <button
               type="button"
               onClick={onUnlockClick}
-              className="touch-manipulation inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-black transition hover:bg-zinc-200"
+              className="touch-manipulation inline-flex items-center gap-2 rounded-full bg-[var(--accent)] px-4 py-2 text-xs font-extrabold text-[var(--accent-fg)] transition hover:opacity-90"
             >
               <Camera className="h-4 w-4" />
               <span>Hacer mi Tuiter Real</span>
@@ -418,7 +422,7 @@ function RealMomentCard({
                 type="submit"
                 disabled={sendingComment || !commentText.trim()}
                 aria-label="Enviar comentario"
-                className="touch-manipulation inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-black transition hover:bg-zinc-200 disabled:opacity-40"
+                className="touch-manipulation inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--contrast-btn-bg)] text-[var(--contrast-btn-fg)] transition hover:opacity-90 disabled:opacity-40"
               >
                 {sendingComment ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -752,16 +756,19 @@ export function TuiterRealClient({
             </p>
           </div>
 
-          {currentProfile && (
-            <button
-              type="button"
-              onClick={() => setCameraOpen(true)}
-              className="touch-manipulation inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-black transition hover:bg-zinc-200"
-            >
-              <Camera className="h-3.5 w-3.5" />
-              <span>{myTodayMoment ? "Actualizar hoy" : "Capturar hoy"}</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            <ThemeSwitcher variant="icon" />
+            {currentProfile && (
+              <button
+                type="button"
+                onClick={() => setCameraOpen(true)}
+                className="touch-manipulation inline-flex items-center gap-1.5 rounded-full bg-[var(--contrast-btn-bg)] px-3.5 py-1.5 text-xs font-extrabold text-[var(--contrast-btn-fg)] transition hover:opacity-90"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>{myTodayMoment ? "Actualizar hoy" : "Capturar hoy"}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Pestañas Hoy / Mis recuerdos */}
@@ -775,7 +782,7 @@ export function TuiterRealClient({
           >
             Hoy ({todayMoments.length})
             {activeTab === "today" && (
-              <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-white" />
+              <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[var(--accent)]" />
             )}
           </button>
 
@@ -788,7 +795,7 @@ export function TuiterRealClient({
           >
             Mis recuerdos ({myMemories.length})
             {activeTab === "memories" && (
-              <span className="absolute bottom-0 left-1/2 h-1 w-20 -translate-x-1/2 rounded-full bg-white" />
+              <span className="absolute bottom-0 left-1/2 h-1 w-20 -translate-x-1/2 rounded-full bg-[var(--accent)]" />
             )}
           </button>
         </div>
@@ -839,7 +846,7 @@ export function TuiterRealClient({
               <button
                 type="button"
                 onClick={() => setCameraOpen(true)}
-                className="touch-manipulation mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-white py-3 text-sm font-extrabold text-black transition hover:bg-zinc-200"
+                className="touch-manipulation mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--contrast-btn-bg)] py-3 text-sm font-extrabold text-[var(--contrast-btn-fg)] transition hover:opacity-90"
               >
                 <Camera className="h-4 w-4" />
                 <span>Compartir mi Tuiter Real de hoy</span>

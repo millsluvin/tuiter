@@ -71,8 +71,8 @@ export function FollowButton({
         following
           ? hovered
             ? "border border-rose-500/50 bg-rose-500/10 text-rose-400"
-            : "border border-[#2f3336] bg-transparent text-white"
-          : "bg-white text-black hover:bg-[#e7e9ea]"
+            : "border border-[var(--border-subtle)] bg-transparent text-[var(--text-strong)]"
+          : "bg-[var(--contrast-btn-bg)] text-[var(--contrast-btn-fg)] hover:opacity-90"
       }`}
     >
       {following ? (hovered ? "Dejar de seguir" : "Siguiendo") : "Seguir"}

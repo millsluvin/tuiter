@@ -29,6 +29,7 @@ import { PostCard } from "@/components/PostCard";
 import { PostComposer } from "@/components/PostComposer";
 import { QuotePostModal } from "@/components/QuotePostModal";
 import { SantaHatIcon } from "@/components/SantaHatIcon";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 type FeedTab = "global" | "following" | "salseo";
 
@@ -462,11 +463,12 @@ export function FeedClient({
             </button>
           </div>
 
-          <div className="flex items-center justify-end">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800/90 bg-[#16181c]/80 px-2 py-0.5 text-[11px] font-medium text-[#e7e9ea]">
+          <div className="flex items-center justify-end gap-1.5">
+            <div className="inline-flex items-center gap-1 rounded-full border border-zinc-800/90 bg-[#16181c]/80 px-2 py-0.5 text-[11px] font-medium text-[#e7e9ea]">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
               <span>En vivo</span>
             </div>
+            <ThemeSwitcher variant="icon" />
           </div>
         </div>
 
@@ -479,9 +481,12 @@ export function FeedClient({
             <p className="text-xs text-[#71767b]">Feed de la comunidad</p>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-2.5 py-1 text-[11px] font-medium text-[#e7e9ea]">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-            En vivo
+          <div className="flex items-center gap-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-2.5 py-1 text-[11px] font-medium text-[#e7e9ea]">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+              En vivo
+            </div>
+            <ThemeSwitcher variant="icon" />
           </div>
         </div>
 

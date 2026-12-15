@@ -450,6 +450,7 @@ export function DualCameraModal({
       role="dialog"
       aria-modal="true"
       aria-label="Capturar Tuiter Real"
+      data-theme-lock="dark"
       className="fixed inset-0 z-50 flex flex-col bg-[#000000] text-white md:items-center md:justify-center md:bg-black/85 md:p-4 md:backdrop-blur-md"
     >
       <div className="flex h-full w-full flex-col overflow-hidden bg-[#000000] md:h-auto md:max-h-[92vh] md:max-w-md md:rounded-3xl md:border md:border-[#2f3336]">
@@ -872,6 +873,7 @@ export function RealMojiCaptureModal({
       role="dialog"
       aria-modal="true"
       aria-label="Crear RealMoji"
+      data-theme-lock="dark"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
     >
       <div className="w-full max-w-sm rounded-3xl border border-[#2f3336] bg-[#0a0c10] p-5 text-white shadow-2xl">

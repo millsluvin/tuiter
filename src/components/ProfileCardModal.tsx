@@ -247,7 +247,12 @@ export function ProfileCardModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border shadow-2xl transition-colors duration-200 ${activeThemeClass}`}
+        data-theme-lock={activeBgColor !== "obsidian" ? "dark" : undefined}
+        className={`flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border shadow-2xl transition-colors duration-200 ${
+          activeBgColor === "obsidian"
+            ? "border-[var(--border-subtle)] bg-[var(--bg-elevated)]"
+            : activeThemeClass
+        }`}
       >
         {/* Cabecera modal */}
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">

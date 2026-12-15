@@ -19,6 +19,7 @@ import { Avatar } from "@/components/Avatar";
 import { DiscordLoginButton } from "@/components/DiscordLoginButton";
 import { FollowButton } from "@/components/FollowButton";
 import { SantaHatIcon } from "@/components/SantaHatIcon";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 interface AppShellProps {
   currentProfile: Profile | null;
@@ -311,6 +312,8 @@ export function AppShell({
                 <Camera className={`h-6 w-6 ${isReal ? "text-[#1d9bf0]" : ""}`} />
                 <span className="hidden xl:inline">Tuiter Real</span>
               </Link>
+
+              <ThemeSwitcher variant="sidebar" />
             </nav>
           </div>
 

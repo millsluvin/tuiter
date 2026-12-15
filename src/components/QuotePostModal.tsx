@@ -109,7 +109,7 @@ export function QuotePostModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl border border-[#2f3336] bg-[#000000] p-4 shadow-2xl"
+        className="w-full max-w-lg rounded-2xl border border-[#2f3336] bg-[#0f1419] p-4 shadow-2xl"
       >
         <div className="mb-3 flex items-center justify-between border-b border-[#2f3336] pb-3">
           <h2 className="text-base font-extrabold text-white">Citar post</h2>

@@ -79,6 +79,7 @@ import { MentionText } from "@/components/MentionText";
 import { PostCard } from "@/components/PostCard";
 import { ProfileCardModal } from "@/components/ProfileCardModal";
 import { QuotePostModal } from "@/components/QuotePostModal";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 
 export type ProfileTab = "posts" | "retweets" | "wall" | "questions" | "bookmarks";
 
@@ -931,23 +932,27 @@ export function ProfileClient({
   return (
     <div>
       {/* Barra superior */}
-      <header className="sticky top-0 z-20 flex items-center gap-4 border-b border-zinc-800/80 bg-[#000000]/85 px-4 py-2.5 backdrop-blur-md md:border-[#2f3336]">
-        <Link
-          href="/"
-          aria-label="Volver al inicio"
-          className="touch-manipulation rounded-full p-2 text-[#e7e9ea] transition hover:bg-[#16181c]"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </Link>
-        <div className="min-w-0">
-          <h1 className="truncate text-lg font-extrabold tracking-tight text-white">
-            {displayName}
-          </h1>
-          <p className="text-xs text-[#71767b]">
-            {posts.length}{" "}
-            {posts.length === 1 ? "publicación" : "publicaciones"}
-          </p>
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#000000]/85 px-4 py-2.5 backdrop-blur-md md:border-[#2f3336]">
+        <div className="flex min-w-0 items-center gap-4">
+          <Link
+            href="/"
+            aria-label="Volver al inicio"
+            className="touch-manipulation rounded-full p-2 text-[#e7e9ea] transition hover:bg-[#16181c]"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-extrabold tracking-tight text-white">
+              {displayName}
+            </h1>
+            <p className="text-xs text-[#71767b]">
+              {posts.length}{" "}
+              {posts.length === 1 ? "publicación" : "publicaciones"}
+            </p>
+          </div>
         </div>
+
+        <ThemeSwitcher variant="icon" />
       </header>
 
       {/* Portada y cabecera del perfil */}
@@ -1273,6 +1278,8 @@ export function ProfileClient({
                   </label>
                 </div>
               </div>
+
+              <ThemeSwitcher variant="grid" />
 
               <div className="flex items-center justify-between gap-3 rounded-xl border border-[#2f3336] bg-black/35 px-3 py-2.5">
                 <div className="min-w-0">
