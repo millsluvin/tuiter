@@ -121,6 +121,41 @@ body {
   color: var(--text-primary);
   min-height: 100%;
   overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+a,
+button,
+input,
+textarea,
+select,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@view-transition {
+  navigation: auto;
+}
+
+@keyframes tuiter-view-enter {
+  from {
+    opacity: 0.92;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+main {
+  animation: tuiter-view-enter 140ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main {
+    animation: none;
+  }
 }
 
 /* Barras de desplazamiento discretas adaptadas al tema activo */

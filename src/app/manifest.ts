@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
+    id: "/",
     name: "Tuiter",
     short_name: "Tuiter",
     description:
@@ -9,10 +10,12 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
+    display_override: ["standalone"],
     orientation: "portrait",
     background_color: "#000000",
     theme_color: "#000000",
     lang: "es",
+    prefer_related_applications: false,
     icons: [
       {
         src: "/icons/icon-192.png",

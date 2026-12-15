@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { getThemeInitScript } from "@/lib/theme";
+import { PwaRegistrar } from "@/components/PwaRegistrar";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
 
@@ -28,6 +29,7 @@ function getSiteUrl(): URL {
 export const metadata: Metadata = {
   metadataBase: getSiteUrl(),
   applicationName: "Tuiter",
+  manifest: "/manifest.webmanifest",
   title: "Tuiter · Comunidad de Discord",
   description:
     "Microblogging en tiempo real para nuestra comunidad de amigos en Discord.",
@@ -35,6 +37,13 @@ export const metadata: Metadata = {
     capable: true,
     title: "Tuiter",
     statusBarStyle: "black-translucent",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+  other: {
+    "mobile-web-app-capable": "yes",
+    "apple-mobile-web-app-capable": "yes",
   },
   icons: {
     icon: [
@@ -106,7 +115,10 @@ export default function RootLayout({
         suppressHydrationWarning
         className={`${inter.className} bg-[var(--bg-primary)] text-[var(--text-primary)] antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--text-strong)]`}
       >
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <PwaRegistrar />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );
