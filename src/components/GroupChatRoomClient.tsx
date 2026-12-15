@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { triggerPushEvent } from "@/lib/push-client";
 import {
   fetchGroupMessages,
   getGroupColorMeta,
@@ -428,6 +429,12 @@ export function GroupChatRoomClient({
       content: sentMsg.content,
       created_at: sentMsg.created_at,
       sender_name: getProfileDisplayName(currentProfile),
+    });
+
+    triggerPushEvent({
+      type: "chat_group",
+      groupId: group.id,
+      messageId: sentMsg.id,
     });
 
     requestAnimationFrame(() => scrollToBottom("smooth"));

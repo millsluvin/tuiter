@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { primePostCache } from "@/lib/post-cache";
+import { triggerPushEvent } from "@/lib/push-client";
 import {
   addLikeToPost,
   addRetweetToPost,
@@ -613,6 +614,11 @@ export function PostDetailClient({
         return [...prev, createdReply];
       });
       setReplyText("");
+      triggerPushEvent({
+        type: "reply",
+        postId: post.id,
+        replyId: createdReply.id,
+      });
     } catch (err) {
       setFeedback(
         err instanceof Error ? err.message : "Error al enviar la respuesta."
@@ -673,6 +679,12 @@ export function PostDetailClient({
       });
       setNestedReplyText("");
       setActiveParentReply(null);
+      triggerPushEvent({
+        type: "reply",
+        postId: post.id,
+        replyId: createdReply.id,
+        parentReplyAuthorId: parentReply.user_id,
+      });
     } catch (err) {
       setFeedback(
         err instanceof Error ? err.message : "Error al enviar la respuesta."

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { triggerPushEvent } from "@/lib/push-client";
 import { getProfileDisplayName } from "@/lib/utils";
 import {
   CHAT_GROUP_INVITE_SELECT_FIELDS,
@@ -402,6 +403,12 @@ export async function inviteUsersToGroup(params: {
       error: "No se pudieron enviar algunas invitaciones.",
     };
   }
+
+  triggerPushEvent({
+    type: "group_invite",
+    groupId,
+    inviteeIds: toInvite,
+  });
 
   return { sentCount: toInvite.length, error: null };
 }

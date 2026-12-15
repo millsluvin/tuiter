@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2, VenetianMask, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { fetchHydratedPostById } from "@/lib/post-actions";
+import { triggerPushEvent } from "@/lib/push-client";
 import {
   MAX_POST_LENGTH,
   formatRelativeTime,
@@ -89,6 +90,8 @@ export function QuotePostModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postId: inserted.id }),
       }).catch(() => {});
+
+      triggerPushEvent({ type: "post", postId: inserted.id });
 
       onClose();
     } catch (err) {

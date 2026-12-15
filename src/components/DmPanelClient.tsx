@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { findOrCreateDmConversation } from "@/lib/dm-actions";
+import { triggerPushEvent } from "@/lib/push-client";
 import { formatChatTime, getProfileDisplayName } from "@/lib/utils";
 import {
   DM_MESSAGE_SELECT_FIELDS,
@@ -379,6 +380,12 @@ export function DmPanelClient({
             new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
         )
     );
+
+    triggerPushEvent({
+      type: "dm",
+      conversationId: selectedConversationId,
+      messageId: sentMsg.id,
+    });
 
     requestAnimationFrame(() => scrollToBottom("smooth"));
   }

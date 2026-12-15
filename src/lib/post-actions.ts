@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { triggerPushEvent } from "@/lib/push-client";
 import { extractStoragePath } from "@/lib/utils";
 import {
   POST_SELECT_FIELDS,
@@ -51,6 +52,14 @@ async function performToggleReaction(
   if (error) {
     return { error: new Error(error.message) };
   }
+
+  const pushType =
+    table === "likes"
+      ? "like"
+      : table === "retweets"
+        ? "retweet"
+        : "salseo";
+  triggerPushEvent({ type: pushType, postId });
 
   return { data: data as ReactionRow, error: null };
 }
@@ -176,6 +185,9 @@ export async function performToggleFollow(
   const { error } = await supabase
     .from("follows")
     .insert({ follower_id: followerId, following_id: followingId });
+  if (!error) {
+    triggerPushEvent({ type: "follow", targetUserId: followingId });
+  }
   return { error: error ? new Error(error.message) : null };
 }
 

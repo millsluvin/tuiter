@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { primePostCacheList } from "@/lib/post-cache";
+import { PushNotificationsToggle } from "@/components/PushNotificationsToggle";
 import {
   addLikeToPost,
   addRetweetToPost,
@@ -1364,6 +1365,8 @@ export function ProfileClient({
                   />
                 </button>
               </div>
+
+              <PushNotificationsToggle compact />
 
               <div className="flex items-center justify-end gap-2">
                 <button

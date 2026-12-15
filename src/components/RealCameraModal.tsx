@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { triggerPushEvent } from "@/lib/push-client";
 import {
   REALMOJI_PRESETS,
   computeLatenessForDate,
@@ -425,7 +426,11 @@ export function DualCameraModal({
         );
       }
 
-      onPublished(normalizeRealMomentRow(saved as unknown as RawRealMomentRow));
+      const normalizedMoment = normalizeRealMomentRow(
+        saved as unknown as RawRealMomentRow
+      );
+      triggerPushEvent({ type: "real_moment", momentId: normalizedMoment.id });
+      onPublished(normalizedMoment);
       onClose();
     } catch (err) {
       setError(

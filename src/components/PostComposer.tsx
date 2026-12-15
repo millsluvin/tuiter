@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, VenetianMask, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { triggerPushEvent } from "@/lib/push-client";
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_SIZE_BYTES,
@@ -162,6 +163,8 @@ export function PostComposer({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postId: createdPost.id }),
       }).catch(() => {});
+
+      triggerPushEvent({ type: "post", postId: createdPost.id });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Ocurrió un error al publicar."

@@ -38,6 +38,7 @@ import {
   type RawNotificationRow,
 } from "@/types/database";
 import { Avatar } from "@/components/Avatar";
+import { PushNotificationsToggle } from "@/components/PushNotificationsToggle";
 
 interface NotificationsClientProps {
   initialNotifications: NotificationWithActor[];
@@ -381,6 +382,8 @@ export function NotificationsClient({
           </button>
         </div>
       </header>
+
+      <PushNotificationsToggle />
 
       {inviteFeedback && (
         <div className="border-b border-[#2f3336] bg-red-500/10 px-4 py-2.5 text-xs text-red-400">

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { triggerPushEvent } from "@/lib/push-client";
 import {
   addChatReaction,
   fetchHydratedChatMessageById,
@@ -576,6 +577,7 @@ export function ChatClient({
       setDraft("");
       setReplyingTo(null);
       markChatAsRead();
+      triggerPushEvent({ type: "chat_general", messageId: inserted.id });
       requestAnimationFrame(() => scrollToBottom("smooth"));
     } catch (err) {
       setFeedback(
@@ -641,6 +643,8 @@ export function ChatClient({
         msgRow.id,
         messagesRef.current
       );
+
+      triggerPushEvent({ type: "chat_general", messageId: msgRow.id });
 
       if (hydrated) {
         setMessages((prev) => {

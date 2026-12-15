@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { findOrCreateDmConversation } from "@/lib/dm-actions";
+import { notifyServiceWorkerActiveChat } from "@/lib/push-client";
 import {
   acceptGroupInvite,
   declineGroupInvite,
@@ -198,6 +199,19 @@ export function ChatHubClient({
     },
     [clearRoomUnread]
   );
+
+  // Informar al Service Worker del chat activo en primer plano para evitar push duplicados
+  useEffect(() => {
+    const isDesktop =
+      typeof window !== "undefined" &&
+      window.matchMedia("(min-width: 768px)").matches;
+    const scope = isDesktop || mobileShowRoom ? activeRoomKey : null;
+    notifyServiceWorkerActiveChat(scope);
+
+    return () => {
+      notifyServiceWorkerActiveChat(null);
+    };
+  }, [activeRoomKey, mobileShowRoom]);
 
   // Abrir grupo directo por ?group=ID si cambia la URL
   useEffect(() => {

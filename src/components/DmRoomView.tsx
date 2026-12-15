@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Lock, Send, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { triggerPushEvent } from "@/lib/push-client";
 import {
   formatChatDateDivider,
   formatChatShortTime,
@@ -206,6 +207,12 @@ export function DmRoomView({
       sender_id: sentMsg.sender_id,
       content: sentMsg.content,
       created_at: sentMsg.created_at,
+    });
+
+    triggerPushEvent({
+      type: "dm",
+      conversationId: conversation.id,
+      messageId: sentMsg.id,
     });
 
     requestAnimationFrame(() => scrollToBottom("smooth"));
