@@ -1083,47 +1083,53 @@ export function ProfileClient({
             )}
           </div>
 
-          {!isOwnProfile && (
-            <div className="mt-2.5 hidden flex-wrap items-center justify-end gap-2 md:flex">
-              {currentProfile && (
-                <Link
-                  href={`/chat?tab=dm&user=${profile.id}`}
-                  prefetch={true}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
-                >
-                  <Mail className="h-3.5 w-3.5 text-[#1d9bf0]" />
-                  <span>Mensaje</span>
-                </Link>
-              )}
-              <button
-                type="button"
-                onClick={() => setCardModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-3 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
-              >
-                <IdCard className="h-3.5 w-3.5 text-[#1d9bf0]" />
-                <span>Tarjeta de perfil</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("questions")}
-                className="inline-flex items-center gap-1.5 rounded-full border border-purple-500/40 bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-200 transition hover:bg-purple-500/20"
-              >
-                <HelpCircle className="h-3.5 w-3.5 text-purple-300" />
-                <span>Pregunta anónima</span>
-              </button>
+          <div className="mt-3 flex flex-col gap-2 md:flex-row md:items-start md:justify-between md:gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-extrabold text-white">
+                  {displayName}
+                </h2>
+                {hasMood && !editingProfile && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1d9bf0]/30 bg-[#1d9bf0]/10 px-2.5 py-0.5 text-xs font-medium text-[#e7e9ea]">
+                    {profile.mood_emoji && <span>{profile.mood_emoji}</span>}
+                    {profile.mood_text && <span>{profile.mood_text}</span>}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm text-[#71767b]">@{profile.username}</p>
             </div>
-          )}
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <h2 className="text-xl font-extrabold text-white">{displayName}</h2>
-            {hasMood && !editingProfile && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#1d9bf0]/30 bg-[#1d9bf0]/10 px-2.5 py-0.5 text-xs font-medium text-[#e7e9ea]">
-                {profile.mood_emoji && <span>{profile.mood_emoji}</span>}
-                {profile.mood_text && <span>{profile.mood_text}</span>}
-              </span>
+            {!isOwnProfile && (
+              <div className="hidden shrink-0 flex-wrap items-center justify-end gap-1.5 md:flex">
+                {currentProfile && (
+                  <Link
+                    href={`/chat?tab=dm&user=${profile.id}`}
+                    prefetch={true}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-2.5 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
+                  >
+                    <Mail className="h-3.5 w-3.5 text-[#1d9bf0]" />
+                    <span>Mensaje</span>
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCardModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#2f3336] bg-[#16181c] px-2.5 py-1.5 text-xs font-bold text-white transition hover:border-[#1d9bf0]/50 hover:text-[#1d9bf0]"
+                >
+                  <IdCard className="h-3.5 w-3.5 text-[#1d9bf0]" />
+                  <span>Tarjeta de perfil</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("questions")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-purple-500/40 bg-purple-500/10 px-2.5 py-1.5 text-xs font-bold text-purple-200 transition hover:bg-purple-500/20"
+                >
+                  <HelpCircle className="h-3.5 w-3.5 text-purple-300" />
+                  <span>Pregunta anónima</span>
+                </button>
+              </div>
             )}
           </div>
-          <p className="text-sm text-[#71767b]">@{profile.username}</p>
 
           {editingProfile ? (
             <div className="mt-3 space-y-3 rounded-2xl border border-[#2f3336] bg-[#16181c] p-3.5">
